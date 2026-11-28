@@ -4,7 +4,7 @@ import {
 } from '../src/scripts/forest-god-content';
 import { OBJECTIVES, identityFor } from '../src/scripts/forest-god-identity';
 import {
-  BIOME, advanceWorld, applyPower, bondCapacity, bondEntity, createWorld, deserializeWorld, environmentAt, findMemorial, isLand, isWater, isUnlocked, nearWater, renameBond, serializeWorld, spiritRegenRate, stepWorld, tileAt, worldStats,
+  BIOME, advanceWorld, angleDelta, applyPower, approachAngle, bondCapacity, bondEntity, createWorld, deserializeWorld, environmentAt, findMemorial, isLand, isWater, isUnlocked, nearWater, renameBond, separation, serializeWorld, spiritRegenRate, stepWorld, tileAt, worldStats,
 } from '../src/scripts/forest-god-core';
 import type { Animal, Plant, World } from '../src/scripts/forest-god-core';
 
@@ -366,7 +366,7 @@ describe('森林之神 v2 · 神眷、心愿与记忆', () => {
     }
     const rng = legacy.rng, nextId = legacy.nextId;
     const migrated = deserializeWorld(JSON.stringify(legacy));
-    expect(migrated.version).toBe(3);
+    expect(migrated.version).toBe(4);
     expect(migrated.rng).toBe(rng);
     expect(migrated.nextId).toBe(nextId);
     expect(migrated.plants.map(p => p.id)).toEqual(source.plants.map(p => p.id));
@@ -532,12 +532,138 @@ describe('森林之神 v3 · 自主工程与动态地貌', () => {
     for (const animal of data.animals) { delete animal.wood; delete animal.seed; delete animal.structureId; delete animal.lastTrailTile; }
     const rng = data.rng, nextId = data.nextId;
     const migrated = deserializeWorld(JSON.stringify(data));
-    expect(migrated.version).toBe(3);
+    expect(migrated.version).toBe(4);
     expect(migrated.rng).toBe(rng);
     expect(migrated.nextId).toBe(nextId);
     expect(migrated.structures).toEqual([]);
     expect(migrated.animals[0].wood).toBe(0);
     expect(Math.max(...migrated.terrain.trail)).toBe(0);
     for (let i = 0; i < migrated.terrain.biome.length; i++) if (migrated.terrain.biome[i] === BIOME.WATER) expect(migrated.terrain.water[i]).toBeCloseTo(0.65, 5);
+  });
+});
+
+describe('森林之神 v4 · 生机行为', () => {
+  /** 在地图中部找一条至少 20 格长、同行连续的陆地走廊，避免河流与边缘干扰。 */
+  function straightRun(world: World): { start: { x: number; y: number }; end: { x: number; y: number } } {
+    for (let y = 10; y < WORLD_H - 10; y++) {
+      let run = 0;
+      for (let x = 6; x < WORLD_W - 6; x++) {
+        if (isLand(world, x + 0.5, y + 0.5)) {
+          run++;
+          if (run >= 20) return { start: { x: x - 19 + 0.5, y: y + 0.5 }, end: { x: x + 0.5, y: y + 0.5 } };
+        } else run = 0;
+      }
+    }
+    throw new Error('没有连续的陆地走廊');
+  }
+
+  it('approachAngle 按最短角差推进，并遵守单步转向限额', () => {
+    expect(angleDelta(0.2, Math.PI - 0.1)).toBeCloseTo(Math.PI - 0.3, 6);
+    expect(angleDelta(-0.1, Math.PI - 0.05)).toBeLessThan(0); // 跨 ±π 边界取短弧
+    expect(approachAngle(0, Math.PI, 0.5)).toBeCloseTo(0.5, 6);
+    expect(approachAngle(Math.PI - 0.1, -Math.PI + 0.1, 0.5)).toBeCloseTo(Math.PI + 0.1, 6);
+    expect(approachAngle(1, 1.4, 0)).toBeCloseTo(1, 6);
+  });
+
+  it('动物朝向以有限角速度弯向目标，移动呈弧线且仍能到达', () => {
+    const { world } = isolatedWorld();
+    const { start, end } = straightRun(world);
+    const deer = animalAt(world, 'deer', start.x, start.y);
+    // 从走廊中段出发：初始朝向与目标相反，先向西再弯回东，有足够回旋空间。
+    const midX = (start.x + end.x) / 2;
+    deer.x = midX; deer.y = start.y; deer.age = 6;
+    deer.hunger = 0; deer.thirst = 0; deer.energy = 1;
+    deer.behavior = 'wander'; deer.think = 100;
+    deer.heading = Math.PI; // 初始朝向与目标（东侧）相反
+    deer.tx = end.x; deer.ty = end.y;
+    let maxTurn = 0;
+    let previous = deer.heading;
+    for (let n = 0; n < 600; n++) {
+      stepWorld(world);
+      maxTurn = Math.max(maxTurn, Math.abs(angleDelta(previous, deer.heading)));
+      previous = deer.heading;
+      if (Math.hypot(deer.x - end.x, deer.y - end.y) < 0.6) break;
+    }
+    expect(maxTurn).toBeLessThanOrEqual(11 * STEP_DAYS * 1.001);
+    expect(Math.hypot(deer.x - end.x, deer.y - end.y)).toBeLessThan(0.8);
+  });
+
+  it('微行为会随机出现且不移动动物', () => {
+    const { world, land } = isolatedWorld();
+    const deer = animalAt(world, 'deer', land.x, land.y);
+    deer.x = land.x; deer.y = land.y; deer.age = 6;
+    deer.hunger = 0; deer.thirst = 0; deer.energy = 1;
+    const seen = new Set<string>();
+    let moved = false;
+    for (let n = 0; n < 600 && seen.size < 3; n++) {
+      deer.think = 0; deer.energy = 1;
+      deer.behavior = 'wander';
+      const beforeX = deer.x, beforeY = deer.y;
+      stepWorld(world);
+      if (['look', 'sniff', 'stretch'].includes(deer.behavior)) {
+        seen.add(deer.behavior);
+        // 微行为期间动物应保持原地（速度衰减为 0）。
+        if (Math.hypot(deer.x - beforeX, deer.y - beforeY) > STEP_DAYS * 3) moved = true;
+      }
+    }
+    expect(seen.size).toBe(3);
+    expect(moved).toBe(false);
+  });
+
+  it('逃窜目标带侧向弧线偏置', () => {
+    const { world } = isolatedWorld();
+    const { start } = straightRun(world);
+    const fox = animalAt(world, 'fox', start.x, start.y);
+    const rabbit = animalAt(world, 'rabbit', start.x + 1.5, start.y);
+    fox.x = start.x; fox.y = start.y; rabbit.x = start.x + 1.5; rabbit.y = start.y;
+    rabbit.age = 4; rabbit.think = 0; fox.think = 100;
+    stepWorld(world);
+    expect(rabbit.behavior).toBe('flee');
+    const away = Math.atan2(rabbit.y - fox.y, rabbit.x - fox.x);
+    const escape = Math.atan2(rabbit.ty - rabbit.y, rabbit.tx - rabbit.x);
+    const bias = Math.abs(angleDelta(away, escape));
+    expect(bias).toBeGreaterThan(0.3);
+    expect(bias).toBeLessThan(0.8);
+  });
+
+  it('间距推力把个体推离同种邻居，并让游荡目标平均远离', () => {
+    const { world } = isolatedWorld();
+    const a = animalAt(world, 'rabbit', 40, 40);
+    const b = animalAt(world, 'rabbit', 41, 40);
+    a.x = 40; a.y = 40; b.x = 41; b.y = 40;
+    const push = separation(world, a, 2.2);
+    expect(push).not.toBeNull();
+    // 推力方向与「远离 b」同向。
+    expect(push!.x * (a.x - b.x) + push!.y * (a.y - b.y)).toBeGreaterThan(0.9);
+    expect(Math.hypot(push!.x, push!.y)).toBeCloseTo(1, 5);
+    // 远处的邻居不产生推力。
+    b.x = 60; b.y = 60;
+    expect(separation(world, a, 2.2)).toBeNull();
+    // 有邻居在场时，游荡目标平均朝远离邻居的方向偏移。
+    b.x = 40.6; b.y = 40;
+    let awaySum = 0, trials = 0;
+    for (let n = 0; n < 400 && trials <= 40; n++) {
+      a.x = 40; a.y = 40; a.age = 4;
+      a.hunger = 0; a.thirst = 0; a.energy = 1;
+      a.behavior = 'wander'; a.think = 0;
+      stepWorld(world);
+      if (a.behavior !== 'wander') continue;
+      const away = Math.atan2(a.y - b.y, a.x - b.x);
+      const toTarget = Math.atan2(a.ty - a.y, a.tx - a.x);
+      awaySum += Math.cos(angleDelta(away, toTarget));
+      trials++;
+    }
+    expect(trials).toBeGreaterThan(30);
+    expect(awaySum / trials).toBeGreaterThan(0.1);
+  });
+
+  it('旧存档补齐朝向，v3 存档仍然可读', () => {
+    const source = createWorld(77);
+    const data = JSON.parse(serializeWorld(source)) as any;
+    data.version = 3;
+    for (const animal of data.animals) delete animal.heading;
+    const migrated = deserializeWorld(JSON.stringify(data));
+    expect(migrated.version).toBe(4);
+    for (const animal of migrated.animals) expect(Number.isFinite(animal.heading)).toBe(true);
   });
 });

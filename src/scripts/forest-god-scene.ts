@@ -5,6 +5,8 @@ import type { ActionResult, Animal, ForestEvent, Plant, World } from './forest-g
 import { drawAnimal, drawMemorial, drawPlant, drawStructure, plantPixelHeight } from './forest-god-sprites';
 import type { SpriteEnvironment } from './forest-god-sprites';
 import { createWeatherVisual, interpolatePosition, lerp, updateWeatherVisual } from './forest-god-motion';
+import { createTerrainGL } from './forest-god-terrain-gl';
+import type { TerrainGL } from './forest-god-terrain-gl';
 
 interface SceneOptions {
   onTick?(world: World): void;
@@ -14,6 +16,8 @@ interface SceneOptions {
   onEvent?(event: ForestEvent): void;
   onFollow?(id: number | null): void;
   onError?(error: unknown): void;
+  /** 位于主画布下方的 WebGL 地形画布；缺省或初始化失败时走 2D 地形路径。 */
+  glCanvas?: HTMLCanvasElement | null;
 }
 
 interface MotionSample { fromX: number; fromY: number; toX: number; toY: number }
@@ -45,9 +49,11 @@ function mixColor(a: string, b: string, t: number): string {
 }
 
 export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World, options: SceneOptions = {}) {
-  const context = canvas.getContext('2d', { alpha: false });
+  // 2D 层是透明覆盖层：地形与天幕由下方 WebGL 提供，生命与粒子画在这里。
+  const context = canvas.getContext('2d', { alpha: true });
   if (!context) throw new Error('这片森林需要 Canvas 2D 支持。');
   const ctx: CanvasRenderingContext2D = context;
+  const terrainGL: TerrainGL | null = options.glCanvas ? createTerrainGL(options.glCanvas) : null;
   let world = initialWorld;
   let width = 1, height = 1;
   let camera = { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1 };
@@ -114,11 +120,13 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
 
   function resize(): void {
     const rect = canvas.getBoundingClientRect();
-    const pixelSize = rect.width >= 900 ? 2 : 1;
-    width = Math.max(1, Math.floor(rect.width / pixelSize));
-    height = Math.max(1, Math.floor(rect.height / pixelSize));
+    // 直接按设备像素渲染：精灵细节不再被半分辨率画布与 pixelated 放大抹平。
+    const pixelSize = Math.min(window.devicePixelRatio || 1, 2);
+    width = Math.max(1, Math.floor(rect.width * pixelSize));
+    height = Math.max(1, Math.floor(rect.height * pixelSize));
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     ctx.imageSmoothingEnabled = false;
+    terrainGL?.resize(width, height);
     fit = Math.min(width / (WORLD_W + 20), height / (WORLD_H + 20));
     if (!userMovedCamera) {
       camera.zoom = rect.width < 760 ? 1.5 : 1;
@@ -285,7 +293,12 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
       }
     }
     ctx.globalAlpha = 1;
+    drawFish();
+  }
+
+  function drawFish(): void {
     // 鱼影：纯环境生物，不消耗可交互动物配额。
+    const z = scale();
     ctx.fillStyle = '#385f6c';
     ctx.globalAlpha = 0.45;
     for (let n = 0; n < 9; n++) {
@@ -636,14 +649,23 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
     shakeX = shake > 0 ? Math.sin(visualTime * 91) * 2 : 0;
     shakeY = shake > 0 ? Math.cos(visualTime * 77) : 0;
     shake = Math.max(0, shake - dt);
-    if (terrainDirty || world.time - lastTerrainAt > 0.025 || terrainSeason !== environmentAt(world.time).seasonIndex || Math.abs(terrainSnow - weatherVisual.snow) > 0.045 || lastTerrainAt < 0) rebuildTerrain();
-    drawBackground();
-    const z = scale();
-    ctx.drawImage(terrainCanvas, sx(0), sy(0), Math.round(WORLD_W * z), Math.round(WORLD_H * z));
-    drawWater();
-    drawGroundWeather();
+    const envNow = environmentAt(world.time);
+    const glActive = terrainGL !== null && !terrainGL.failed();
+    if (glActive) {
+      // WebGL 地形与天幕在下方画布完成；2D 层只保留透明覆盖。
+      ctx.clearRect(0, 0, width, height);
+      terrainGL!.render(world, { x: camera.x, y: camera.y, scale: scale(), shakeX, shakeY }, envNow, weatherVisual, visualTime);
+      drawFish();
+    } else {
+      if (terrainDirty || world.time - lastTerrainAt > 0.025 || terrainSeason !== envNow.seasonIndex || Math.abs(terrainSnow - weatherVisual.snow) > 0.045 || lastTerrainAt < 0) rebuildTerrain();
+      drawBackground();
+      const z = scale();
+      ctx.drawImage(terrainCanvas, sx(0), sy(0), Math.round(WORLD_W * z), Math.round(WORLD_H * z));
+      drawWater();
+      drawGroundWeather();
+      drawCloudShadows();
+    }
     drawStructures();
-    drawCloudShadows();
     drawEntities();
     drawFire();
     drawAmbient();
@@ -890,12 +912,29 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
     zoomBy(factor: number) {
       cancelFollow(); camera.zoom = clamp(camera.zoom * factor, 0.65, 3.4); cameraGoal = { ...camera }; userMovedCamera = true;
     },
-    snapshot(): Promise<Blob | null> { return new Promise(resolve => canvas.toBlob(resolve, 'image/png')); },
+    snapshot(): Promise<Blob | null> {
+      return new Promise(resolve => {
+        if (!terrainGL || terrainGL.failed() || !options.glCanvas) {
+          canvas.toBlob(resolve, 'image/png');
+          return;
+        }
+        const merged = document.createElement('canvas');
+        merged.width = canvas.width;
+        merged.height = canvas.height;
+        const mergedCtx = merged.getContext('2d');
+        if (!mergedCtx) { canvas.toBlob(resolve, 'image/png'); return; }
+        mergedCtx.imageSmoothingEnabled = false;
+        mergedCtx.drawImage(options.glCanvas, 0, 0);
+        mergedCtx.drawImage(canvas, 0, 0);
+        merged.toBlob(resolve, 'image/png');
+      });
+    },
     renderOnce() { render(0); },
-    diagnostics() { return { frames, fps: lastRawDt > 0 ? 1 / lastRawDt : 0, usedFallback, worker: motionWorker !== null, visualTime, worldTime: world.time, followId }; },
+    diagnostics() { return { frames, fps: lastRawDt > 0 ? 1 / lastRawDt : 0, usedFallback, worker: motionWorker !== null, terrain: terrainGL && !terrainGL.failed() ? 'webgl' : '2d', visualTime, worldTime: world.time, followId }; },
     getSelected() { return findEntity(world, selectedId); },
     dispose() {
       disposed = true; cancelAnimationFrame(raf); clearInterval(watchdog);
+      terrainGL?.dispose();
       canvas.removeEventListener('pointerdown', pointerDown); canvas.removeEventListener('pointermove', pointerMove);
       canvas.removeEventListener('pointerup', pointerUp); canvas.removeEventListener('pointercancel', pointerUp);
       canvas.removeEventListener('pointerleave', pointerLeave);

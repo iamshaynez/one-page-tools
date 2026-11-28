@@ -84,7 +84,8 @@ const GRASS_COLORS = [
 ] as const;
 const FLOWER_COLORS = ['#e9afc0', '#e8c76f', '#a9addd', '#eee0c2'] as const;
 const WIND = [0, 1, 0, -1] as const;
-const GAIT = [0, 1, 0, -1] as const;
+// 8 帧步态：摆动幅度渐变，四足移动不再 4 帧跳变。
+const GAIT = [0, 1, 2, 1, 0, -1, -2, -1] as const;
 const TREE_DECAY = 12;
 const NIGHT_GRASS = ['#303842', '#4b5b4d', '#75816a'] as const;
 const WITHERED_GRASS = ['#494047', '#79674f', '#a88a60'] as const;
@@ -113,6 +114,7 @@ const RAIN_POINTS: Record<Plant['species'], readonly (readonly [number, number])
 
 const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
 const mod4 = (n: number): number => ((Math.floor(n) % 4) + 4) % 4;
+const mod8 = (n: number): number => ((Math.floor(n) % 8) + 8) % 8;
 const snowWidth = (full: number, cover: number): number => Math.max(1, Math.round(full * (0.35 + cover * 0.65)));
 
 function shifted(p: Pen, dx: number, dy: number): Pen {
@@ -730,14 +732,20 @@ interface Pose {
   fleeing: boolean;
   courting: boolean;
   following: boolean;
+  looking: boolean;
+  sniffing: boolean;
+  stretching: boolean;
   juvenile: boolean;
   adult: boolean;
 }
 
 function poseFor(animal: Animal, env: SpriteEnvironment, reaction?: AnimalReaction | null): Pose {
   const animate = !env.reducedMotion && !env.paused;
-  const tick = animate ? Math.floor(env.time * 8) + animal.id : 0;
-  const frame = mod4(tick);
+  // 步频随实际移动速度变化：疾驰时脚步加快，慢走时从容。
+  const pace = Math.hypot(animal.vx, animal.vy);
+  const cadence = 5.5 + Math.min(8.5, pace * 0.35);
+  const tick = animate ? Math.floor(env.time * cadence) + animal.id : 0;
+  const frame = mod8(tick);
   const moving = Math.abs(animal.vx) + Math.abs(animal.vy) > 0.08 && animal.behavior !== 'rest';
   const resting = animal.behavior === 'rest' && !moving;
   const hunting = animal.behavior === 'hunt';
@@ -746,7 +754,7 @@ function poseFor(animal: Animal, env: SpriteEnvironment, reaction?: AnimalReacti
   const playing = animal.behavior === 'play';
   const maturity = clamp01(animal.age / ANIMAL_RULES[animal.species].matureAt);
   const juvenile = maturity < 1;
-  const bob = !animate ? 0 : courting ? (frame < 2 ? -1 : 0) : moving ? (frame === 1 || frame === 2 ? -1 : 0) : 0;
+  const bob = !animate ? 0 : courting ? (frame < 2 ? -1 : 0) : moving ? (frame === 1 || frame === 2 || frame === 5 || frame === 6 ? -1 : 0) : 0;
   const playHop = animate && playing && (frame === 1 || frame === 2) ? juvenile ? -2 : -1 : 0;
   const startleHop = reaction === 'startle' ? -2 : 0;
   const blinkTick = Math.floor(env.time * 8) + animal.id * 11;
@@ -774,6 +782,9 @@ function poseFor(animal: Animal, env: SpriteEnvironment, reaction?: AnimalReacti
     fleeing,
     courting,
     following: animal.behavior === 'follow',
+    looking: animal.behavior === 'look',
+    sniffing: animal.behavior === 'sniff',
+    stretching: animal.behavior === 'stretch',
     juvenile,
     adult: maturity >= 1,
   };
@@ -813,14 +824,19 @@ function drawRabbit(p: Pen, animal: Animal, pose: Pose): void {
   const light = pale ? '#ead8b7' : '#c8c8ba';
   const rest = pose.resting;
   const settled = rest || pose.sheltering;
-  const low = pose.drinking || pose.feeding || pose.grooming;
+  const low = pose.drinking || pose.feeding || pose.grooming || pose.sniffing;
   const body = (settled || pose.fleeing ? -4 : -5) + pose.bob + pose.breath + pose.hop;
   const tailLift = settled ? 0 : pose.twitch;
   px(p, dark, -5, body - 1 + tailLift, 3, 3);
   px(p, light, -5, body - 1 + tailLift, 2, 2);
   if (!settled) {
-    px(p, dark, -3 - pose.gait, -2, 2, 2);
-    px(p, dark, 2 + pose.gait, -2, 2, 2);
+    if (pose.stretching) {
+      px(p, dark, -5, -2, 2, 2);
+      px(p, dark, 4, -2, 2, 2);
+    } else {
+      px(p, dark, -3 - pose.gait, -2, 2, 2);
+      px(p, dark, 2 + pose.gait, -2, 2, 2);
+    }
     if (pose.fleeing) {
       px(p, dark, -6, -1, 4, 1);
       px(p, dark, 3, -1, 4, 1);
@@ -828,11 +844,11 @@ function drawRabbit(p: Pen, animal: Animal, pose: Pose): void {
   } else {
     px(p, dark, -3, -1, 6, 1);
   }
-  px(p, dark, -4, body, 8, 3);
-  px(p, fur, -3, body - 1, 6, 3);
+  px(p, dark, -4 + (pose.stretching ? -1 : 0), body, 8 + (pose.stretching ? 2 : 0), 3);
+  px(p, fur, -3 + (pose.stretching ? -1 : 0), body - 1, 6 + (pose.stretching ? 2 : 0), 3);
   px(p, light, -2, body - 1, 4, 1);
   const hx = low ? 4 : 2;
-  const hy = (low ? -2 : settled ? body - 2 : body - 3) - (pose.alert && !low ? 1 : 0);
+  const hy = (low ? -2 : settled ? body - 2 : body - 3) - ((pose.alert || pose.looking) && !low ? 1 : 0);
   px(p, dark, hx, hy, 4, 3);
   px(p, fur, hx, hy - 1, 3, 3);
   px(p, light, hx + 2, hy + 1, 3, 2);
@@ -848,7 +864,7 @@ function drawRabbit(p: Pen, animal: Animal, pose: Pose): void {
     px(p, dark, hx - 4, hy - 2, 5, 2);
     px(p, light, hx - 3, hy - 2, 3, 1);
   } else {
-    const earLift = pose.alert ? -2 : pose.following ? -1 : 0;
+    const earLift = pose.alert || pose.looking ? -2 : pose.following ? -1 : 0;
     px(p, dark, hx, hy - 5 + earLift, 2, 5 - earLift);
     px(p, fur, hx + 2, hy - 6 + pose.twitch, 2, 6 - pose.twitch);
     px(p, C.rose, hx + 2, hy - 5 + pose.twitch, 1, 3);
@@ -885,13 +901,20 @@ function drawDeer(p: Pen, animal: Animal, pose: Pose): void {
   const fur = (animal.variant & 1) === 0 ? '#ad784f' : '#987052';
   const light = '#d6a46b';
   const settled = pose.resting || pose.sheltering;
-  const low = pose.drinking || pose.feeding || pose.grooming;
+  const low = pose.drinking || pose.feeding || pose.grooming || pose.sniffing;
   const body = (settled ? -5 : -8) + pose.bob + pose.breath + pose.hop + (pose.fleeing ? 1 : 0);
   if (!settled) {
-    px(p, dark, -5 - pose.gait, body + 3, 2, -body - 3);
-    px(p, dark, 2 + pose.gait, body + 3, 2, -body - 3);
-    px(p, fur, -3 + pose.gait, body + 3, 1, -body - 4);
-    px(p, fur, 4 - pose.gait, body + 3, 1, -body - 4);
+    if (pose.stretching) {
+      px(p, dark, -7, body + 3, 2, -body - 3);
+      px(p, dark, 4, body + 3, 2, -body - 3);
+      px(p, fur, -5, body + 3, 1, -body - 4);
+      px(p, fur, 6, body + 3, 1, -body - 4);
+    } else {
+      px(p, dark, -5 - pose.gait, body + 3, 2, -body - 3);
+      px(p, dark, 2 + pose.gait, body + 3, 2, -body - 3);
+      px(p, fur, -3 + pose.gait, body + 3, 1, -body - 4);
+      px(p, fur, 4 - pose.gait, body + 3, 1, -body - 4);
+    }
     if (pose.fleeing) {
       px(p, dark, -8, -1, 5, 1);
       px(p, dark, 3, -1, 5, 1);
@@ -926,7 +949,7 @@ function drawDeer(p: Pen, animal: Animal, pose: Pose): void {
     px(p, fur, 3, body - 5, 3, 5);
     hy = body - 6;
   } else {
-    const lift = pose.alert ? -2 : pose.following || pose.courting ? -1 : 0;
+    const lift = pose.alert || pose.looking ? -2 : pose.following || pose.courting ? -1 : 0;
     px(p, dark, 2, body - 7 + lift, 4, 8 - lift);
     px(p, fur, 3, body - 8 + lift, 3, 8 - lift);
     px(p, light, 5, body - 7 + lift, 1, 5);
@@ -937,7 +960,7 @@ function drawDeer(p: Pen, animal: Animal, pose: Pose): void {
   px(p, C.cream, hx + 3, hy + 1, 3, 2);
   px(p, C.eye, hx + 5, hy + 1, 1, 1);
   px(p, fur, hx - 1, hy - 2 + pose.twitch, 2, 2);
-  px(p, dark, hx + 2, hy - 2 - (pose.alert ? 1 : 0), 2, 2);
+  px(p, dark, hx + 2, hy - 2 - (pose.alert || pose.looking ? 1 : 0), 2, 2);
   if (pose.playing && !settled) px(p, light, 5 + pose.gait, -2, 2, 1);
   eye(p, hx + 2, hy, pose.resting || pose.blink);
   if (animal.sex === 1 && pose.adult) antlers(p, hx, hy - 1, low || pose.sheltering);
@@ -950,7 +973,7 @@ function drawFox(p: Pen, animal: Animal, pose: Pose): void {
   const fur = (animal.variant & 1) === 0 ? '#c27145' : '#ad5d43';
   const light = '#e8a265';
   const settled = pose.resting || pose.sheltering;
-  const low = pose.drinking || pose.feeding || pose.grooming;
+  const low = pose.drinking || pose.feeding || pose.grooming || pose.sniffing;
   const body = (settled || pose.hunting ? -4 : -6) + pose.bob + pose.breath + pose.hop;
   if (settled) {
     px(p, dark, -7, -3, 12, 3);
@@ -959,10 +982,17 @@ function drawFox(p: Pen, animal: Animal, pose: Pose): void {
     px(p, fur, -8, -3 + (pose.resting ? 0 : pose.twitch), 4, 3);
     px(p, C.cream, -9, -2, 2, 2);
   } else {
-    px(p, dark, -4 - pose.gait, body + 2, 2, -body - 2);
-    px(p, dark, 2 + pose.gait, body + 2, 2, -body - 2);
-    px(p, fur, -2 + pose.gait, body + 2, 1, -body - 3);
-    px(p, fur, 4 - pose.gait, body + 2, 1, -body - 3);
+    if (pose.stretching) {
+      px(p, dark, -6, body + 2, 2, -body - 2);
+      px(p, dark, 4, body + 2, 2, -body - 2);
+      px(p, fur, -4, body + 2, 1, -body - 3);
+      px(p, fur, 6, body + 2, 1, -body - 3);
+    } else {
+      px(p, dark, -4 - pose.gait, body + 2, 2, -body - 2);
+      px(p, dark, 2 + pose.gait, body + 2, 2, -body - 2);
+      px(p, fur, -2 + pose.gait, body + 2, 1, -body - 3);
+      px(p, fur, 4 - pose.gait, body + 2, 1, -body - 3);
+    }
     px(p, dark, -6, body, 11, 3);
     px(p, fur, -5, body - 1, 9, 3);
     px(p, light, -3, body - 1, 6, 1);
@@ -972,11 +1002,11 @@ function drawFox(p: Pen, animal: Animal, pose: Pose): void {
     px(p, C.cream, -11, tailY, 3, 3);
   }
   const hx = low ? 6 : pose.hunting ? 5 : 3;
-  const hy = (low ? -2 : body - 3) - (pose.alert && !low ? 1 : 0);
+  const hy = (low ? -2 : body - 3) - ((pose.alert || pose.looking) && !low ? 1 : 0);
   px(p, dark, hx - 1, hy, 5, 4);
   px(p, fur, hx, hy - 1, 4, 4);
   px(p, fur, hx, hy - 3 + pose.twitch, 2, 3 - pose.twitch);
-  px(p, dark, hx + 2, hy - 3 - (pose.alert ? 1 : 0), 2, 3 + (pose.alert ? 1 : 0));
+  px(p, dark, hx + 2, hy - 3 - (pose.alert || pose.looking ? 1 : 0), 2, 3 + (pose.alert || pose.looking ? 1 : 0));
   px(p, C.cream, hx + 2, hy + 1, 4, 2);
   px(p, C.eye, hx + 5, hy + 1, 1, 1);
   if (pose.grooming) {
@@ -995,13 +1025,20 @@ function drawWolf(p: Pen, animal: Animal, pose: Pose): void {
   const fur = (animal.variant & 1) === 0 ? '#7c8384' : '#887c72';
   const light = (animal.variant & 1) === 0 ? '#b5b9ae' : '#c0ae91';
   const settled = pose.resting || pose.sheltering;
-  const low = pose.drinking || pose.feeding || pose.grooming;
+  const low = pose.drinking || pose.feeding || pose.grooming || pose.sniffing;
   const body = (settled || pose.hunting ? -5 : -8) + pose.bob + pose.breath + pose.hop;
   if (!settled) {
-    px(p, dark, -5 - pose.gait, body + 3, 2, -body - 3);
-    px(p, dark, 2 + pose.gait, body + 3, 2, -body - 3);
-    px(p, fur, -2 + pose.gait, body + 3, 1, -body - 4);
-    px(p, fur, 4 - pose.gait, body + 3, 1, -body - 4);
+    if (pose.stretching) {
+      px(p, dark, -7, body + 3, 2, -body - 3);
+      px(p, dark, 4, body + 3, 2, -body - 3);
+      px(p, fur, -4, body + 3, 1, -body - 4);
+      px(p, fur, 6, body + 3, 1, -body - 4);
+    } else {
+      px(p, dark, -5 - pose.gait, body + 3, 2, -body - 3);
+      px(p, dark, 2 + pose.gait, body + 3, 2, -body - 3);
+      px(p, fur, -2 + pose.gait, body + 3, 1, -body - 4);
+      px(p, fur, 4 - pose.gait, body + 3, 1, -body - 4);
+    }
     if (pose.fleeing) {
       px(p, dark, -8, -1, 5, 1);
       px(p, dark, 3, -1, 5, 1);
@@ -1018,11 +1055,11 @@ function drawWolf(p: Pen, animal: Animal, pose: Pose): void {
   px(p, dark, -11, tailY, 5, 3);
   px(p, fur, -10, tailY - (pose.following ? 2 : 0), 5, 3);
   const hx = low ? 6 : pose.hunting ? 5 : 4;
-  const hy = (low ? -3 : body - 4) - (pose.alert && !low ? 1 : 0);
+  const hy = (low ? -3 : body - 4) - ((pose.alert || pose.looking) && !low ? 1 : 0);
   px(p, dark, hx - 2, hy, 6, 5);
   px(p, fur, hx - 1, hy - 1, 5, 5);
   px(p, fur, hx - 1, hy - 3 + pose.twitch, 2, 3 - pose.twitch);
-  px(p, dark, hx + 2, hy - 3 - (pose.alert ? 1 : 0), 2, 3 + (pose.alert ? 1 : 0));
+  px(p, dark, hx + 2, hy - 3 - (pose.alert || pose.looking ? 1 : 0), 2, 3 + (pose.alert || pose.looking ? 1 : 0));
   px(p, light, hx + 2, hy + 2, 4, 2);
   px(p, C.eye, hx + 5, hy + 2, 1, 1);
   if (pose.grooming) {
@@ -1134,7 +1171,7 @@ function drawBeaver(p: Pen, animal: Animal, pose: Pose): void {
   const building = pose.behavior === 'build';
   const digging = pose.behavior === 'dig';
   const working = felling || building || digging;
-  const low = pose.drinking || pose.feeding || pose.grooming || digging || felling;
+  const low = pose.drinking || pose.feeding || pose.grooming || pose.sniffing || digging || felling;
   const body = (settled || pose.hunting || digging ? -4 : pose.fleeing ? -5 : -6)
     + pose.bob + pose.breath + pose.hop;
   const bodyX = pose.juvenile ? -6 : -7;
@@ -1184,7 +1221,7 @@ function drawBeaver(p: Pen, animal: Animal, pose: Pose): void {
     px(p, C.cream, hx + 9, ly, 1, 1);
   }
 
-  const earLift = pose.alert && !low ? 1 : 0;
+  const earLift = (pose.alert || pose.looking) && !low ? 1 : 0;
   px(p, dark, hx - 1, hy, 6, 4);
   px(p, fur, hx, hy - 1, 5, 4);
   px(p, dark, hx, hy - 2 - earLift, 2, 2 + earLift);
@@ -1358,7 +1395,9 @@ export function drawAnimal(
   ctx.save();
   try {
     ctx.imageSmoothingEnabled = false;
-    const p = at(ctx, x, y, z, animalScale(animal), animal.vx < 0);
+    // 朝向跟随 heading（转弯时侧翻不再因速度过零而抖动）；旧存档由速度推断。
+    const facing = Number.isFinite(animal.heading) ? Math.cos(animal.heading) : animal.vx;
+    const p = at(ctx, x, y, z, animalScale(animal), facing < 0);
     if (!animal.alive) {
       drawDeadAnimal(p, animal);
       return;

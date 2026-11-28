@@ -64,6 +64,8 @@ export interface Animal extends IdentityState {
   y: number;
   vx: number;
   vy: number;
+  /** 当前朝向（弧度）。移动以有限角速度弯向目标，行走因此呈弧线。 */
+  heading: number;
   tx: number;
   ty: number;
   age: number;
@@ -216,6 +218,22 @@ export function environmentAt(time: number): Environment {
   };
 }
 
+/** 把角差规范到 [-π, π]。 */
+export function angleDelta(from: number, to: number): number {
+  let diff = (to - from) % TAU;
+  if (diff > Math.PI) diff -= TAU;
+  else if (diff < -Math.PI) diff += TAU;
+  return diff;
+}
+
+/** 以有限角速度从 from 弯向 to；超过单步限额时按最短方向推进，限额为 0 表示禁止转向。 */
+export function approachAngle(from: number, to: number, maxStep: number): number {
+  if (maxStep <= 0) return from;
+  const diff = angleDelta(from, to);
+  if (Math.abs(diff) <= maxStep) return from + diff;
+  return from + Math.sign(diff) * maxStep;
+}
+
 export function tileAt(world: World, x: number, y: number): number {
   const tx = Math.floor(x), ty = Math.floor(y);
   if (tx < 0 || ty < 0 || tx >= WORLD_W || ty >= WORLD_H) return -1;
@@ -322,7 +340,7 @@ function spawnAnimal(world: World, species: AnimalSpecies, x: number, y: number,
   const id = world.nextId++;
   const identity = identityFor(world.seed, id, parents.flatMap(p => p.traits));
   const animal: Animal = {
-    id, species, x, y, vx: 0, vy: 0, tx: x, ty: y, age,
+    id, species, x, y, vx: 0, vy: 0, heading: random(world) * TAU, tx: x, ty: y, age,
     health: 0.85 + random(world) * 0.15, hunger: random(world) * 0.3, thirst: random(world) * 0.25,
     energy: 0.65 + random(world) * 0.35, sex: random(world) < 0.5 ? 0 : 1,
     behavior: 'wander', targetId: null, parentId: primary?.id ?? null, think: random(world) * 0.03,
@@ -520,14 +538,35 @@ function shareWolfTarget(world: World, wolf: Animal, prey: Animal): void {
   }
 }
 
+/** 兽群间距：把个体从过近的同种邻居推开，避免整群叠成一坨。 */
+export function separation(world: World, animal: Animal, radius: number): { x: number; y: number } | null {
+  let sx = 0, sy = 0, count = 0;
+  for (const other of world.animals) {
+    if (other.id === animal.id || !other.alive || other.species !== animal.species) continue;
+    const dx = animal.x - other.x, dy = animal.y - other.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= radius * radius || d2 < 1e-4) continue;
+    const d = Math.sqrt(d2);
+    sx += dx / d; sy += dy / d; count++;
+  }
+  return count ? { x: sx / count, y: sy / count } : null;
+}
+
 function chooseBehavior(world: World, animal: Animal, env: Environment): void {
   const rule = ANIMAL_RULES[animal.species];
   animal.structureId = null;
   const threat = rule.predators.length ? nearestAnimal(world, animal, rule.predators) : null;
   if (threat && distance(animal, threat) < rule.sense * 0.75) {
-    const close = distance(animal, threat) < rule.sense * (hasTrait(animal, 'swift') ? 0.65 : 0.48);
-    animal.behavior = close ? 'flee' : 'alert'; animal.targetId = threat.id;
-    animal.think = close ? 0.012 + random(world) * 0.015 : 0.018;
+    if (distance(animal, threat) < rule.sense * (hasTrait(animal, 'swift') ? 0.65 : 0.48)) {
+      animal.behavior = 'flee'; animal.targetId = threat.id;
+      // 弧线逃窜：每只个体带固定的侧向偏置，逃出的路线是曲线而不是直线。
+      const arc = Math.atan2(animal.y - threat.y, animal.x - threat.x) + (animal.variant & 1 ? 0.55 : -0.55);
+      animal.tx = clamp(animal.x + Math.cos(arc) * 12, 2, WORLD_W - 2);
+      animal.ty = clamp(animal.y + Math.sin(arc) * 12, 2, WORLD_H - 2);
+      animal.think = 0.012 + random(world) * 0.015;
+    } else {
+      animal.behavior = 'alert'; animal.targetId = threat.id; animal.think = 0.018;
+    }
     return;
   }
   const tile = tileAt(world, animal.x, animal.y);
@@ -664,6 +703,14 @@ function chooseBehavior(world: World, animal: Animal, env: Environment): void {
     animal.think = 0.025 + random(world) * 0.035;
     return;
   }
+  // 微行为：不改变生态结果，只让每只动物在间隙里"活着"。
+  if (animal.energy > 0.3 && random(world) < 0.22) {
+    const roll = random(world);
+    animal.behavior = roll < 0.45 ? 'look' : roll < 0.8 ? 'sniff' : 'stretch';
+    animal.targetId = null;
+    animal.think = 0.018 + random(world) * 0.03;
+    return;
+  }
   if (random(world) < (hasTrait(animal, 'gentle') ? 0.38 : 0.2)) {
     animal.behavior = 'groom'; animal.targetId = null; animal.think = 0.035 + random(world) * 0.04;
     return;
@@ -687,6 +734,14 @@ function chooseBehavior(world: World, animal: Animal, env: Environment): void {
   animal.behavior = 'wander'; animal.targetId = null;
   animal.tx = clamp(origin.x + Math.cos(angle) * length, 2, WORLD_W - 2);
   animal.ty = clamp(origin.y + Math.sin(angle) * length, 2, WORLD_H - 2);
+  // 群居动物的目标点再避开过近的同种邻居。
+  if (animal.species === 'rabbit' || animal.species === 'deer') {
+    const push = separation(world, animal, 2.2);
+    if (push) {
+      animal.tx = clamp(animal.tx + push.x * 3.5, 2, WORLD_W - 2);
+      animal.ty = clamp(animal.ty + push.y * 3.5, 2, WORLD_H - 2);
+    }
+  }
   animal.think = 0.045 + random(world) * 0.09;
 }
 
@@ -823,9 +878,10 @@ function updateAnimal(world: World, animal: Animal, dt: number, env: Environment
     if (targetAnimal) { animal.tx = targetAnimal.x; animal.ty = targetAnimal.y; }
   }
   if (animal.behavior === 'flee' && targetAnimal) {
-    const d = Math.max(0.1, distance(animal, targetAnimal));
-    animal.tx = clamp(animal.x + (animal.x - targetAnimal.x) / d * 12, 2, WORLD_W - 2);
-    animal.ty = clamp(animal.y + (animal.y - targetAnimal.y) / d * 12, 2, WORLD_H - 2);
+    // 逃窜目标持续更新，同样带侧向弧线偏置。
+    const arc = Math.atan2(animal.y - targetAnimal.y, animal.x - targetAnimal.x) + (animal.variant & 1 ? 0.55 : -0.55);
+    animal.tx = clamp(animal.x + Math.cos(arc) * 12, 2, WORLD_W - 2);
+    animal.ty = clamp(animal.y + Math.sin(arc) * 12, 2, WORLD_H - 2);
   }
 
   if (animal.behavior === 'drink' && nearWater(world, animal.x, animal.y, 1.7)) {
@@ -923,11 +979,13 @@ function updateAnimal(world: World, animal: Animal, dt: number, env: Environment
 
   const settledShelter = animal.behavior === 'shelter' && !!targetPlant && distance(animal, targetPlant) < 2.4;
   const settledBurrow = animal.behavior === 'shelter' && structure?.kind === 'burrow' && structure.progress >= 1 && distance(animal, structure) < 1.6;
-  if (animal.behavior === 'rest' || animal.behavior === 'groom' || animal.behavior === 'alert' || settledShelter || settledBurrow) {
+  const micro = animal.behavior === 'look' || animal.behavior === 'sniff' || animal.behavior === 'stretch';
+  if (animal.behavior === 'rest' || animal.behavior === 'groom' || animal.behavior === 'alert' || micro || settledShelter || settledBurrow) {
     if (settledShelter && targetPlant) { animal.homeX = targetPlant.x; animal.homeY = targetPlant.y; }
     if (settledBurrow && structure) { animal.homeX = structure.x; animal.homeY = structure.y; }
     animal.vx *= 0.5; animal.vy *= 0.5;
-    animal.energy = clamp(animal.energy + dt * (animal.behavior === 'alert' ? 0.25 : 0.7));
+    const restRate = animal.behavior === 'alert' ? 0.25 : micro ? 0.4 : 0.7;
+    animal.energy = clamp(animal.energy + dt * restRate);
     return;
   }
   const dx = animal.tx - animal.x, dy = animal.ty - animal.y;
@@ -946,12 +1004,18 @@ function updateAnimal(world: World, animal: Animal, dt: number, env: Environment
   if (animal.species === 'frog' && world.weather.kind === 'rain') speed *= 1.18;
   if (animal.species === 'deer' && i >= 0 && world.terrain.trail[i] > 40) speed *= 1.18;
   if (animal.species === 'beaver' && isWater(world, animal.x, animal.y)) speed *= 0.85;
-  const nx = animal.x + dx / d * speed * dt, ny = animal.y + dy / d * speed * dt;
+  // 生机转向：朝向以有限角速度弯向目标，移动因此是弧线；追逃时转得更急。
+  const chasing = animal.behavior === 'flee' || animal.behavior === 'hunt';
+  animal.heading = approachAngle(animal.heading, Math.atan2(dy, dx), (chasing ? 26 : 11) * dt);
+  // 生机速度：加速度受限，起步与停步都有过程（全速约需 0.1 日）。
+  const accel = chasing ? 20 : 10;
+  const moveSpeed = Math.min(speed, Math.hypot(animal.vx, animal.vy) + speed * accel * dt);
+  const nx = animal.x + Math.cos(animal.heading) * moveSpeed * dt, ny = animal.y + Math.sin(animal.heading) * moveSpeed * dt;
   const nextTile = tileAt(world, nx, ny);
   const amphibious = animal.species === 'frog' || animal.species === 'bee' || animal.species === 'beaver';
   const canEnter = nextTile >= 0 && world.terrain.biome[nextTile] !== BIOME.VOID && (amphibious || isLand(world, nx, ny));
   if (canEnter) {
-    animal.vx = dx / d * speed; animal.vy = dy / d * speed;
+    animal.vx = Math.cos(animal.heading) * moveSpeed; animal.vy = Math.sin(animal.heading) * moveSpeed;
     animal.x = clamp(nx, 0.5, WORLD_W - 0.5); animal.y = clamp(ny, 0.5, WORLD_H - 0.5);
     if (nextTile !== animal.lastTrailTile) {
       if ((animal.species === 'deer' || animal.species === 'rabbit' || animal.species === 'beaver') && isLand(world, animal.x, animal.y) && world.terrain.biome[nextTile] !== BIOME.ROCK) {
@@ -1372,7 +1436,8 @@ export function applyPower(world: World, power: Power, x = WORLD_W / 2, y = WORL
     if (failure) return failure;
     const count = species === 'bee' ? 3 : 1;
     const created: Animal[] = [];
-    for (let n = 0; n < count; n++) {
+    // 落脚点抖动在岸边可能落水：多试几次再放弃；栖息地失败不消耗随机数。
+    for (let n = 0; n < count * 6 && created.length < count; n++) {
       const animal = spawnAnimal(world, species, point.x + random(world), point.y + random(world), rule.matureAt * 0.75);
       if (animal) created.push(animal);
     }
@@ -1445,6 +1510,10 @@ function migrateIdentity<T extends Plant | Animal>(entity: T, seed: number): T {
     animal.seed = animal.seed?.species === 'berry' ? animal.seed : null;
     animal.structureId = Number.isFinite(animal.structureId) ? animal.structureId : null;
     animal.lastTrailTile = Number.isFinite(animal.lastTrailTile) ? animal.lastTrailTile : -1;
+    // 旧存档没有朝向：由既有速度推断，静止个体面向东。
+    if (!Number.isFinite(animal.heading)) {
+      animal.heading = Number.isFinite(animal.vx) && Number.isFinite(animal.vy) ? Math.atan2(animal.vy, animal.vx) : 0;
+    }
   }
   return entity;
 }
@@ -1452,7 +1521,7 @@ function migrateIdentity<T extends Plant | Animal>(entity: T, seed: number): T {
 export function deserializeWorld(text: string): World {
   const data = JSON.parse(text) as SavedWorld;
   const size = WORLD_W * WORLD_H;
-  if ((data.version !== 1 && data.version !== 2 && data.version !== WORLD_VERSION) || !Number.isFinite(data.seed) || !data.terrain || data.terrain.biome.length !== size || !Array.isArray(data.plants) || !Array.isArray(data.animals)) throw new Error('无效或不兼容的森林存档');
+  if (![1, 2, 3, WORLD_VERSION].includes(data.version) || !Number.isFinite(data.seed) || !data.terrain || data.terrain.biome.length !== size || !Array.isArray(data.plants) || !Array.isArray(data.animals)) throw new Error('无效或不兼容的森林存档');
   for (const key of ['moisture', 'nutrients', 'fire', 'elevation'] as const) if (data.terrain[key].length !== size) throw new Error('森林地形存档不完整');
   const progress = data.progress;
   const completed = Array.isArray(progress?.completed) ? progress.completed.filter(id => OBJECTIVES.some(o => o.id === id)) : [];

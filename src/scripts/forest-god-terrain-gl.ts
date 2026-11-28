@@ -1,0 +1,486 @@
+/** 《森林之神》WebGL 地形与天幕：地形场数据纹理 + 全屏片段着色器。
+ *
+ * 2D 层只负责生命、结构与天气粒子；地形、水面、光照与天空全部由 GPU 程序化生成。
+ * 地形场（海拔/湿度/积水/火/兽径）每帧打包为两张 RGBA8 纹理上传，片段着色器按
+ * 世界坐标程序化着色：多八度细节噪声、biome 边缘过渡、坡向光照、水深与岸沫、
+ * 昼夜天幕与极光。世界种子进入全部哈希，视觉与模拟一样具有确定性。
+ */
+import { WORLD_H, WORLD_W, clamp } from './forest-god-content';
+import type { Environment, World } from './forest-god-core';
+import type { WeatherVisual } from './forest-god-motion';
+
+export interface TerrainGLCamera { x: number; y: number; scale: number; shakeX: number; shakeY: number }
+
+const VERTEX_SRC = `#version 300 es
+in vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+const FRAGMENT_SRC = `#version 300 es
+precision highp float;
+
+#define RGB(r,g,b) vec3(float(r), float(g), float(b)) / 255.0
+#define BIOME_FOREST 2.0
+#define BIOME_BANK 3.0
+#define BIOME_ROCK 5.0
+
+uniform vec2 uRes;
+uniform vec2 uCam;
+uniform float uScale;
+uniform vec2 uShake;
+uniform float uSeed;
+uniform float uTime;      // 视觉秒（暂停时仍流动，与旧 2D 水面一致）
+uniform float uDay;
+uniform float uDaylight;
+uniform float uSeason;
+uniform vec4 uWeather;    // cloud, rain, mist, storm
+uniform float uGust;
+uniform float uAurora;
+uniform float uSnow;
+uniform float uSunBoost;
+uniform float uRainbow;
+uniform sampler2D uFields;  // R=elevation G=moisture B=water A=fire
+uniform sampler2D uMarks;   // R=biome G=trail B=succession A=unused
+
+out vec4 fragColor;
+
+const vec2 WORLD = vec2(${WORLD_W}.0, ${WORLD_H}.0);
+const float TAU = 6.28318530718;
+
+// 季节地面色板：草甸 / 林地 / 河岸 / 岩石，对应旧 2D 版 GROUND 常量。
+vec3 groundColor(float season, float kind) {
+  if (season < 0.5) {
+    if (kind < 0.5) return RGB(119, 144, 100);
+    if (kind < 1.5) return RGB(111, 137, 93);
+    if (kind < 2.5) return RGB(156, 154, 114);
+    return RGB(137, 135, 122);
+  }
+  if (season < 1.5) {
+    if (kind < 0.5) return RGB(127, 146, 93);
+    if (kind < 1.5) return RGB(115, 134, 84);
+    if (kind < 2.5) return RGB(169, 155, 107);
+    return RGB(139, 133, 116);
+  }
+  if (season < 2.5) {
+    if (kind < 0.5) return RGB(153, 133, 85);
+    if (kind < 1.5) return RGB(125, 118, 80);
+    if (kind < 2.5) return RGB(174, 145, 102);
+    return RGB(138, 123, 112);
+  }
+  if (kind < 0.5) return RGB(167, 175, 160);
+  if (kind < 1.5) return RGB(143, 158, 145);
+  if (kind < 2.5) return RGB(181, 181, 163);
+  return RGB(142, 146, 144);
+}
+
+vec3 landKindColor(float biome) {
+  return groundColor(uSeason, biome == BIOME_FOREST ? 1.0 : biome == BIOME_BANK ? 2.0 : biome == BIOME_ROCK ? 4.0 : 0.0);
+}
+
+vec3 waterSeason(float season) {
+  if (season < 0.5) return RGB(94, 152, 155);
+  if (season < 1.5) return RGB(96, 154, 152);
+  if (season < 2.5) return RGB(92, 142, 150);
+  return RGB(96, 126, 145);
+}
+
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21) + uSeed);
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash(i), b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+  return vnoise(p) * 0.55 + vnoise(p * 2.13 + 7.3) * 0.29 + vnoise(p * 4.31 + 13.7) * 0.16;
+}
+
+vec2 screen2d() {
+  return vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+}
+
+vec2 worldPos() {
+  vec2 s = screen2d();
+  return vec2(
+    (s.x - uRes.x * 0.5 - uShake.x) / uScale + uCam.x,
+    (s.y - uRes.y * 0.5 - uShake.y) / uScale + uCam.y
+  );
+}
+
+vec4 fieldsAt(vec2 tile) {
+  return texture(uFields, (tile + 0.5) / WORLD);
+}
+
+vec4 marksAt(vec2 tile) {
+  return texture(uMarks, (tile + 0.5) / WORLD);
+}
+
+float biomeAt(vec2 tile) {
+  return marksAt(tile).r * 255.0;
+}
+
+bool inside(vec2 tile) {
+  return tile.x >= 0.0 && tile.y >= 0.0 && tile.x < WORLD.x && tile.y < WORLD.y;
+}
+
+// 天幕：底色、暮色、星空、日 / 月、虹与极光，全部屏幕空间（与旧 2D 版一致）。
+vec3 skyColor(vec2 s, float night, float px) {
+  vec3 day = RGB(222, 223, 210);
+  vec3 dark = RGB(23, 27, 39);
+  vec3 col = mix(day, dark, night);
+  float twilight = clamp(1.0 - abs(uDaylight - 0.28) * 4.0, 0.0, 1.0) * (1.0 - night * 0.45);
+  if (twilight > 0.02) col = mix(col, RGB(217, 167, 125), twilight * 0.16);
+  if (night > 0.48) {
+    for (int i = 0; i < 70; i++) {
+      vec2 star = vec2(hash(vec2(float(i), 1.0) + uSeed + 2000.0), hash(vec2(float(i), 2.0) + uSeed + 2000.0)) * uRes;
+      float dist = distance(star, s);
+      if (dist < 0.75 * px) {
+        float blink = fract(sin(dot(vec2(float(i), floor(uTime * 2.0)), vec2(12.9898, 78.233))) * 43758.5453);
+        col = mix(col, RGB(154, 167, 180), blink > 0.14 ? 0.9 : 0.45);
+      }
+    }
+  }
+  float angle = (uDay - 0.25) * TAU;
+  vec2 sunPos = vec2(
+    uRes.x * 0.5 - cos(angle) * uRes.x * 0.38,
+    uRes.y * 0.58 - sin(angle) * uRes.y * 0.52
+  );
+  float size = (uDaylight > 0.05 ? 8.0 : 6.0) * px;
+  if (abs(s.x - sunPos.x) < size * 0.5 && abs(s.y - sunPos.y) < size * 0.5) {
+    col = uDaylight > 0.05 ? RGB(241, 206, 128) : RGB(215, 216, 200);
+    if (abs(s.y - sunPos.y) < 1.0 * px && abs(s.x - sunPos.x) < (size - 2.0 * px) * 0.5) {
+      col = uDaylight > 0.05 ? RGB(247, 223, 164) : RGB(238, 240, 223);
+    }
+  }
+  if (uRainbow > 0.001 && uDaylight > 0.15) {
+    vec2 arcCenter = vec2(uRes.x * 0.78, uRes.y * 0.22);
+    vec2 d = s - arcCenter;
+    vec3 bands[4];
+    bands[0] = RGB(199, 122, 120);
+    bands[1] = RGB(214, 184, 120);
+    bands[2] = RGB(142, 173, 139);
+    bands[3] = RGB(129, 157, 178);
+    if (d.y < 0.0) {
+      float r = length(vec2(d.x, d.y / 0.55));
+      for (int band = 0; band < 4; band++) {
+        float radius = (56.0 + float(band) * 2.0) * px;
+        if (abs(r - radius) < 1.3 * px) col = mix(col, bands[band], uRainbow * 0.48);
+      }
+    }
+  }
+  if (uAurora > 0.01 && night > 0.3) {
+    vec3 auroraBands[3];
+    auroraBands[0] = RGB(121, 196, 165);
+    auroraBands[1] = RGB(128, 159, 196);
+    auroraBands[2] = RGB(162, 139, 184);
+    for (int band = 0; band < 3; band++) {
+      float fy = 0.1 + float(band) * 0.035;
+      float wave = sin(s.x * 0.035 / px + uTime * 0.32 + float(band)) * 10.0 * px;
+      float bandY = uRes.y * fy + wave;
+      if (abs(s.y - bandY) < (3.0 + float(band)) * px) {
+        col = mix(col, auroraBands[band], uAurora * night * (0.22 - float(band) * 0.04));
+      }
+    }
+  }
+  if (uWeather.x > 0.03) col = mix(col, RGB(78, 88, 104), uWeather.x * 0.08);
+  return col;
+}
+
+float cloudShadowAt(vec2 world) {
+  float alpha = 0.025 + uWeather.x * 0.14;
+  float shadow = 0.0;
+  for (int n = 0; n < 5; n++) {
+    float fn = float(n);
+    vec2 pos = vec2(
+      mod(uTime * (0.5 + fn * 0.06 + uGust * 0.9) + fn * 31.0, 160.0) - 20.0,
+      12.0 + fn * 15.0
+    );
+    vec2 d = abs(world - pos);
+    if (d.x < 7.5 && d.y < 2.0) shadow = 1.0;
+    vec2 d2 = abs(world - (pos + vec2(4.0, -3.0)));
+    if (d2.x < 4.0 && d2.y < 1.5) shadow = 1.0;
+  }
+  return shadow * alpha;
+}
+
+// 坡向光照：由海拔场求梯度，太阳方位随昼夜转动。
+float slopeShade(vec2 tile, float night) {
+  float eC = fieldsAt(tile).r;
+  float eW = tile.x > 0.5 ? fieldsAt(tile + vec2(-1.0, 0.0)).r : eC;
+  float eE = tile.x < WORLD.x - 1.5 ? fieldsAt(tile + vec2(1.0, 0.0)).r : eC;
+  float eN = tile.y > 0.5 ? fieldsAt(tile + vec2(0.0, -1.0)).r : eC;
+  float eS = tile.y < WORLD.y - 1.5 ? fieldsAt(tile + vec2(0.0, 1.0)).r : eC;
+  vec2 grad = vec2(eE - eW, eS - eN);
+  if (grad.x == 0.0 && grad.y == 0.0) return 1.0;
+  vec3 normal = normalize(vec3(-grad.x, -grad.y, 0.4));
+  float angle = (uDay - 0.25) * TAU;
+  vec2 lightDir = normalize(vec2(cos(angle), sin(angle) * 0.5 + 0.55));
+  float shade = clamp(dot(normal.xy, lightDir) * 0.5 + 0.62, 0.7, 1.16);
+  return mix(shade, 1.0, night * 0.72);
+}
+
+vec3 landColor(vec2 tile, vec2 world, vec4 fields, vec4 marks, float night, float px) {
+  float biome = marks.r * 255.0;
+  vec2 f = fract(world);
+  vec3 col = landKindColor(biome);
+  float wet = fields.g;
+  float waterLevel = fields.b * 1.25;
+  if (wet > 0.68 && biome != BIOME_BANK && biome != BIOME_ROCK) {
+    col = uSeason > 2.5 ? RGB(146, 159, 145) : RGB(95, 125, 92);
+  }
+  // 地表细节：多八度噪声起伏 + 像素颗粒。
+  float detail = fbm(world * 2.7);
+  col *= 0.93 + detail * 0.14;
+  col *= 0.97 + hash(floor(world * 3.0) + 3.7) * 0.06;
+  float speck = hash(floor(world) + 1.3);
+  if (biome != BIOME_ROCK) {
+    // 季节落叶 / 冬日亮屑与暗色草茎。
+    if (speck > 0.76) {
+      col = uSeason > 1.5 && uSeason < 2.5 ? RGB(208, 163, 96)
+        : uSeason > 2.5 ? RGB(213, 216, 200) : RGB(169, 173, 118);
+    }
+    if (speck < 0.1) col = mix(col, RGB(75, 102, 83), 0.8);
+  } else {
+    if (speck > 0.5) col = mix(col, RGB(165, 161, 143), 0.85);
+    if (speck < 0.35) col = mix(col, RGB(92, 91, 100), 0.85);
+  }
+  // 兽径。
+  col = mix(col, RGB(183, 163, 123), clamp(marks.g, 0.0, 1.0) * 0.76);
+  // biome 边缘过渡：向不同邻居渗色，并随噪声深浅不一。
+  float bN = tile.y > 0.5 ? biomeAt(tile + vec2(0.0, -1.0)) : 0.0;
+  float bS = tile.y < WORLD.y - 1.5 ? biomeAt(tile + vec2(0.0, 1.0)) : 0.0;
+  float bW = tile.x > 0.5 ? biomeAt(tile + vec2(-1.0, 0.0)) : 0.0;
+  float bE = tile.x < WORLD.x - 1.5 ? biomeAt(tile + vec2(1.0, 0.0)) : 0.0;
+  float edgeSeed = hash(floor(world * 2.0) + 9.1) * 0.35;
+  if (bW != biome && f.x < 0.32) col = mix(col, landKindColor(bW), smoothstep(0.32, 0.04, f.x) * (0.45 + edgeSeed));
+  if (bE != biome && f.x > 0.68) col = mix(col, landKindColor(bE), smoothstep(0.68, 0.96, f.x) * (0.45 + edgeSeed));
+  if (bN != biome && f.y < 0.32) col = mix(col, landKindColor(bN), smoothstep(0.32, 0.04, f.y) * (0.45 + edgeSeed));
+  if (bS != biome && f.y > 0.68) col = mix(col, landKindColor(bS), smoothstep(0.68, 0.96, f.y) * (0.45 + edgeSeed));
+  // 岛屿边界描边：外缘上亮下暗。
+  bool edgeTop = tile.y < 0.5 || bN < 0.5 || bW < 0.5;
+  bool edgeBottom = tile.y > WORLD.y - 1.5 || bS < 0.5 || bE < 0.5;
+  if (edgeTop && f.y < 0.18) col = uSeason > 2.5 ? RGB(212, 215, 198) : RGB(193, 189, 139);
+  if (edgeBottom && f.y > 0.7) col = RGB(73, 71, 90);
+  // 火的焦土色。
+  float fire = fields.a;
+  if (fire > 0.02) col = mix(col, RGB(52, 38, 38), clamp(fire * 0.6, 0.0, 0.55));
+  // 坡向光照与晴光暖调。
+  col *= slopeShade(tile, night);
+  col = mix(col, col * vec3(1.07, 1.03, 0.92), uSunBoost * 0.5);
+  // 积雪。
+  col = mix(col, RGB(215, 222, 212), uSnow * 0.84);
+  // 地面天气：雨后湿洼与残雪点。
+  float patch = hash(floor(world) + 5.7);
+  if (uWeather.y > 0.08 && wet > 0.74 && patch > 0.62) col = mix(col, RGB(118, 155, 154), uWeather.y * 0.42);
+  if (uSnow > 0.08 && patch > 0.45) col = mix(col, RGB(228, 232, 221), uSnow * 0.6);
+  // 积水漫过陆地。
+  if (waterLevel > 0.28) {
+    float flood = clamp(waterLevel * 0.72, 0.0, 0.9);
+    vec3 floodCol = mix(RGB(110, 158, 156), RGB(81, 127, 137), clamp((waterLevel - 0.3) * 1.4, 0.0, 1.0));
+    float ripple = sin(world.x * 2.1 + world.y * 1.4 + uTime * 1.6) * 0.5 + 0.5;
+    col = mix(col, floodCol * (0.94 + ripple * 0.12), flood);
+  }
+  // 云影。
+  col *= 1.0 - cloudShadowAt(world);
+  return col;
+}
+
+vec3 waterColor(vec2 tile, vec2 world, vec4 fields, float night) {
+  float depth = fields.b * 1.25;
+  vec3 shallow = waterSeason(uSeason);
+  vec3 deep = RGB(81, 127, 137);
+  vec3 col = mix(shallow, deep, clamp((depth - 0.6) * 0.9, 0.0, 0.65));
+  // 流动波纹：沿河向移动 + 阵风扰动。
+  float flow = sin(world.x * 2.3 + world.y * 1.15 - uTime * (1.35 + uGust * 0.9) + hash(floor(world) + 2.2) * 5.0);
+  col *= 0.94 + flow * 0.09;
+  float sparkle = hash(floor(world * 2.0) + floor(uTime * (4.0 + uGust * 3.0)) * 0.37);
+  if (sparkle > 0.9) col = mix(col, RGB(180, 208, 193), 0.7);
+  // 岸沫：邻接陆地的一侧泛起呼吸般的浅色带。
+  float bN = tile.y > 0.5 ? biomeAt(tile + vec2(0.0, -1.0)) : 0.0;
+  float bS = tile.y < WORLD.y - 1.5 ? biomeAt(tile + vec2(0.0, 1.0)) : 0.0;
+  float bW = tile.x > 0.5 ? biomeAt(tile + vec2(-1.0, 0.0)) : 0.0;
+  float bE = tile.x < WORLD.x - 1.5 ? biomeAt(tile + vec2(1.0, 0.0)) : 0.0;
+  vec2 f = fract(world);
+  float foamMask = 0.0;
+  if (bW > 0.5 && bW != 4.0 && f.x < 0.3) foamMask = smoothstep(0.3, 0.02, f.x);
+  if (bE > 0.5 && bE != 4.0 && f.x > 0.7) foamMask = max(foamMask, smoothstep(0.7, 0.98, f.x));
+  if (bN > 0.5 && bN != 4.0 && f.y < 0.3) foamMask = max(foamMask, smoothstep(0.3, 0.02, f.y));
+  if (bS > 0.5 && bS != 4.0 && f.y > 0.7) foamMask = max(foamMask, smoothstep(0.7, 0.98, f.y));
+  float breath = 0.55 + 0.45 * sin(uTime * 2.2 + world.x * 2.0 + world.y * 3.0);
+  col = mix(col, RGB(178, 205, 196), foamMask * breath * 0.75);
+  // 水面倒一点天色。
+  vec3 skyTint = mix(RGB(34, 42, 66), RGB(178, 200, 214), uDaylight);
+  col = mix(col, skyTint, 0.14 + uWeather.x * 0.06);
+  // 夜晚压暗。
+  col *= mix(1.0, 0.82, night * 0.5);
+  return col;
+}
+
+void main() {
+  vec2 s = screen2d();
+  float px = uRes.y / 450.0;
+  float night = clamp((0.42 - uDaylight) / 0.42, 0.0, 1.0);
+  vec3 col = skyColor(s, night, px);
+  vec2 world = worldPos();
+  vec2 tile = floor(world);
+  if (inside(tile)) {
+    vec4 fields = fieldsAt(tile);
+    vec4 marks = marksAt(tile);
+    float biome = marks.r * 255.0;
+    if (biome >= 0.5) {
+      if (biome == 4.0 || fields.b * 1.25 > 0.28) col = waterColor(tile, world, fields, night);
+      else col = landColor(tile, world, fields, marks, night, px);
+      // 晨雾的径向轻雾。
+      if (uWeather.z > 0.01) {
+        float r = length((s - uRes * 0.5) / uRes.y);
+        col = mix(col, RGB(195, 208, 196), uWeather.z * smoothstep(0.42, 0.95, r) * 0.28);
+      }
+    }
+  }
+  fragColor = vec4(col, 1.0);
+}`;
+
+function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type)!;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(shader) ?? '未知着色器错误';
+    gl.deleteShader(shader);
+    throw new Error(`森林着色器编译失败：${log}`);
+  }
+  return shader;
+}
+
+export interface TerrainGL {
+  failed(): boolean;
+  resize(width: number, height: number): void;
+  render(world: World, camera: TerrainGLCamera, env: Environment, weather: WeatherVisual, visualTime: number): void;
+  dispose(): void;
+}
+
+export function createTerrainGL(canvas: HTMLCanvasElement): TerrainGL | null {
+  const gl = canvas.getContext('webgl2', {
+    alpha: false, depth: false, stencil: false, antialias: false, powerPreference: 'high-performance',
+  });
+  if (!gl) return null;
+  try {
+    const program = gl.createProgram()!;
+    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX_SRC));
+    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SRC));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(`森林着色器链接失败：${gl.getProgramInfoLog(program) ?? ''}`);
+    }
+    gl.useProgram(program);
+
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    const buffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const aPos = gl.getAttribLocation(program, 'aPos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    const tileCount = WORLD_W * WORLD_H;
+    const fieldsData = new Uint8Array(tileCount * 4);
+    const marksData = new Uint8Array(tileCount * 4);
+    const makeTexture = (): WebGLTexture => {
+      const tex = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, WORLD_W, WORLD_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      return tex;
+    };
+    const fieldsTex = makeTexture();
+    const marksTex = makeTexture();
+    gl.uniform1i(gl.getUniformLocation(program, 'uFields'), 0);
+    gl.uniform1i(gl.getUniformLocation(program, 'uMarks'), 1);
+
+    const u = (name: string) => gl.getUniformLocation(program, name)!;
+    const loc = {
+      res: u('uRes'), cam: u('uCam'), scale: u('uScale'), shake: u('uShake'),
+      seed: u('uSeed'), time: u('uTime'), day: u('uDay'), daylight: u('uDaylight'), season: u('uSeason'),
+      weather: u('uWeather'), gust: u('uGust'), aurora: u('uAurora'), snow: u('uSnow'),
+      sunBoost: u('uSunBoost'), rainbow: u('uRainbow'),
+    };
+
+    function packFields(world: World): void {
+      const { terrain } = world;
+      for (let i = 0; i < tileCount; i++) {
+        const o = i * 4;
+        fieldsData[o] = Math.round(clamp(terrain.elevation[i], 0, 1) * 255);
+        fieldsData[o + 1] = Math.round(clamp(terrain.moisture[i], 0, 1) * 255);
+        fieldsData[o + 2] = Math.round(clamp(terrain.water[i] / 1.25, 0, 1) * 255);
+        fieldsData[o + 3] = Math.round(clamp(terrain.fire[i], 0, 1) * 255);
+        marksData[o] = terrain.biome[i];
+        marksData[o + 1] = terrain.trail[i];
+        marksData[o + 2] = terrain.succession[i];
+        marksData[o + 3] = 0;
+      }
+    }
+
+    let lost = false;
+    canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault();
+      lost = true;
+    });
+
+    return {
+      failed: () => lost || gl.isContextLost(),
+      resize(width: number, height: number) {
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+        }
+        gl.viewport(0, 0, width, height);
+      },
+      render(world, camera, env, weather, visualTime) {
+        if (lost || gl.isContextLost()) return;
+        packFields(world);
+        // texSubImage2D 写入当前激活纹理单元上的绑定纹理，先传场再传标记。
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, fieldsTex);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WORLD_W, WORLD_H, gl.RGBA, gl.UNSIGNED_BYTE, fieldsData);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, marksTex);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WORLD_W, WORLD_H, gl.RGBA, gl.UNSIGNED_BYTE, marksData);
+        gl.uniform2f(loc.res, canvas.width, canvas.height);
+        gl.uniform2f(loc.cam, camera.x, camera.y);
+        gl.uniform1f(loc.scale, camera.scale);
+        gl.uniform2f(loc.shake, camera.shakeX, camera.shakeY);
+        gl.uniform1f(loc.seed, (world.seed % 997) + 0.5);
+        gl.uniform1f(loc.time, visualTime);
+        gl.uniform1f(loc.day, env.day);
+        gl.uniform1f(loc.daylight, env.daylight);
+        gl.uniform1f(loc.season, env.seasonIndex);
+        gl.uniform4f(loc.weather, weather.cloud, weather.rain, weather.mist, weather.storm);
+        gl.uniform1f(loc.gust, weather.gust);
+        gl.uniform1f(loc.aurora, weather.aurora);
+        gl.uniform1f(loc.snow, weather.snow);
+        gl.uniform1f(loc.sunBoost, world.sunBoost);
+        gl.uniform1f(loc.rainbow, world.rainbow);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      },
+      dispose() {
+        gl.deleteTexture(fieldsTex);
+        gl.deleteTexture(marksTex);
+        gl.deleteBuffer(buffer);
+        gl.deleteVertexArray(vao);
+        gl.deleteProgram(program);
+      },
+    };
+  } catch {
+    return null;
+  }
+}

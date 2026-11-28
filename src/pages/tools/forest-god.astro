@@ -16,6 +16,7 @@ const jsonLd = [webAppLd(tool, new URL(Astro.url.pathname, Astro.site).href)];
 >
   <script is:inline>document.documentElement.dataset.theme = 'dark';</script>
   <main class="forest-god" id="forest-god">
+    <canvas id="terrain-gl" aria-hidden="true"></canvas>
     <canvas id="world" aria-label="会自主演化的像素森林。拖动平移，滚轮缩放，点选生命查看档案。"></canvas>
 
     <header class="fg-topbar">
@@ -200,6 +201,7 @@ const jsonLd = [webAppLd(tool, new URL(Astro.url.pathname, Astro.site).href)];
   .forest-god button { color:inherit; }
   .forest-god button:focus-visible, .forest-god a:focus-visible { outline:2px solid var(--fg-gold); outline-offset:3px; }
   .forest-god [hidden] { display:none !important; }
+  #terrain-gl { position:absolute; inset:0; width:100%; height:100%; display:block; }
   #world { position:absolute; inset:0; width:100%; height:100%; display:block; image-rendering:pixelated; image-rendering:crisp-edges; touch-action:none; cursor:grab; }
   #world:active { cursor:grabbing; }
   .fg-topbar { position:absolute; z-index:10; top:0; left:0; right:0; padding:18px 20px; display:flex; justify-content:space-between; align-items:flex-start; pointer-events:none; background:linear-gradient(to bottom,rgba(14,19,20,.48),transparent); }
@@ -531,6 +533,7 @@ const jsonLd = [webAppLd(tool, new URL(Astro.url.pathname, Astro.site).href)];
   const behaviorNames: Record<Animal['behavior'], string> = {
     wander:'游荡', rest:'休息', seekFood:'觅食', drink:'饮水', flee:'逃窜', hunt:'追猎', court:'求偶', follow:'跟随长辈',
     alert:'警觉', groom:'梳理', play:'嬉戏', shelter:'躲避风雨', dig:'挖掘', fell:'伐木', build:'筑坝',
+    look:'张望', sniff:'嗅探', stretch:'伸展',
   };
   const weatherNames: Record<World['weather']['kind'], string> = { clear:'晴朗', rain:'降雨', storm:'雷暴', mist:'晨雾', snow:'初雪' };
   const powerHints = Object.fromEntries([
@@ -955,6 +958,7 @@ const jsonLd = [webAppLd(tool, new URL(Astro.url.pathname, Astro.site).href)];
   let scene: ReturnType<typeof createForestScene>;
   try {
     scene = createForestScene(canvas, world, {
+      glCanvas: $('terrain-gl') as HTMLCanvasElement,
       onTick: updateHud,
       onSelect(id) { selectEntity(id); },
       onPower(x, y) { return castPower(currentPower, x, y); },
