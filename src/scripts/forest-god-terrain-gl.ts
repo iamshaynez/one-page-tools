@@ -38,8 +38,9 @@ uniform float uAurora;
 uniform float uSnow;
 uniform float uSunBoost;
 uniform float uRainbow;
-uniform sampler2D uFields;  // R=elevation G=moisture B=water A=fire
-uniform sampler2D uMarks;   // R=biome G=trail B=succession A=unused
+uniform sampler2D uFields;        // R=elevation G=moisture B=water A=fire（NEAREST，逐格）
+uniform sampler2D uFieldsSmooth;  // 同一数据，LINEAR 过滤：供坡向光照做双线性平滑
+uniform sampler2D uMarks;         // R=biome G=trail B=succession A=unused
 
 out vec4 fragColor;
 
@@ -98,7 +99,7 @@ float vnoise(vec2 p) {
 }
 
 float fbm(vec2 p) {
-  return vnoise(p) * 0.55 + vnoise(p * 2.13 + 7.3) * 0.29 + vnoise(p * 4.31 + 13.7) * 0.16;
+  return vnoise(p) * 0.68 + vnoise(p * 2.33 + 7.3) * 0.32;
 }
 
 vec2 screen2d() {
@@ -209,14 +210,12 @@ float cloudShadowAt(vec2 world) {
   return shadow * alpha;
 }
 
-// 坡向光照：由海拔场求梯度，太阳方位随昼夜转动。
-float slopeShade(vec2 tile, float night) {
-  float eC = fieldsAt(tile).r;
-  float eW = tile.x > 0.5 ? fieldsAt(tile + vec2(-1.0, 0.0)).r : eC;
-  float eE = tile.x < WORLD.x - 1.5 ? fieldsAt(tile + vec2(1.0, 0.0)).r : eC;
-  float eN = tile.y > 0.5 ? fieldsAt(tile + vec2(0.0, -1.0)).r : eC;
-  float eS = tile.y < WORLD.y - 1.5 ? fieldsAt(tile + vec2(0.0, 1.0)).r : eC;
-  vec2 grad = vec2(eE - eW, eS - eN);
+// 坡向光照：海拔场经 LINEAR 采样平滑求梯度（逐像素连续，无格台阶），太阳方位随昼夜转动。
+float slopeShade(vec2 world, float night) {
+  vec2 grad = vec2(
+    texture(uFieldsSmooth, (world + vec2(0.75, 0.0)) / WORLD).r - texture(uFieldsSmooth, (world - vec2(0.75, 0.0)) / WORLD).r,
+    texture(uFieldsSmooth, (world + vec2(0.0, 0.75)) / WORLD).r - texture(uFieldsSmooth, (world - vec2(0.0, 0.75)) / WORLD).r
+  );
   if (grad.x == 0.0 && grad.y == 0.0) return 1.0;
   vec3 normal = normalize(vec3(-grad.x, -grad.y, 0.4));
   float angle = (uDay - 0.25) * TAU;
@@ -232,53 +231,70 @@ vec3 landColor(vec2 tile, vec2 world, vec4 fields, vec4 marks, float night, floa
   float wet = fields.g;
   float waterLevel = fields.b * 1.25;
   if (wet > 0.68 && biome != BIOME_BANK && biome != BIOME_ROCK) {
-    col = uSeason > 2.5 ? RGB(146, 159, 145) : RGB(95, 125, 92);
+    vec3 wetCol = uSeason > 2.5 ? RGB(146, 159, 145) : RGB(95, 125, 92);
+    // 积雪时压平湿地对比，避免雪原出现格子被。
+    col = mix(col, wetCol, 1.0 - uSnow * 0.9);
   }
   // 地表细节：多八度噪声起伏 + 像素颗粒。
   float detail = fbm(world * 2.7);
   col *= 0.93 + detail * 0.14;
   col *= 0.97 + hash(floor(world * 3.0) + 3.7) * 0.06;
   float speck = hash(floor(world) + 1.3);
-  if (biome != BIOME_ROCK) {
-    // 季节落叶 / 冬日亮屑与暗色草茎。
-    if (speck > 0.76) {
-      col = uSeason > 1.5 && uSeason < 2.5 ? RGB(208, 163, 96)
-        : uSeason > 2.5 ? RGB(213, 216, 200) : RGB(169, 173, 118);
+  {
+    // 斑点落在格内随机亚格点上（对应旧版格内 1-2 像素小点），避免整格色块。
+    vec2 speckPos = vec2(hash(floor(world) + 7.7), hash(floor(world) + 3.1));
+    float dSpeck = length(fract(world) - speckPos);
+    if (biome != BIOME_ROCK) {
+      if (speck > 0.82 && dSpeck < 0.13) {
+        vec3 speckCol = uSeason > 1.5 && uSeason < 2.5 ? RGB(208, 163, 96)
+          : uSeason > 2.5 ? RGB(213, 216, 200) : RGB(169, 173, 118);
+        col = mix(col, speckCol, smoothstep(0.13, 0.03, dSpeck) * 0.9);
+      }
+      if (speck < 0.07 && dSpeck < 0.11) col = mix(col, RGB(75, 102, 83), smoothstep(0.11, 0.02, dSpeck));
+    } else {
+      if (speck > 0.55 && dSpeck < 0.16) col = mix(col, RGB(165, 161, 143), smoothstep(0.16, 0.05, dSpeck));
+      if (speck < 0.3 && dSpeck < 0.14) col = mix(col, RGB(92, 91, 100), smoothstep(0.14, 0.04, dSpeck));
     }
-    if (speck < 0.1) col = mix(col, RGB(75, 102, 83), 0.8);
-  } else {
-    if (speck > 0.5) col = mix(col, RGB(165, 161, 143), 0.85);
-    if (speck < 0.35) col = mix(col, RGB(92, 91, 100), 0.85);
   }
   // 兽径。
   col = mix(col, RGB(183, 163, 123), clamp(marks.g, 0.0, 1.0) * 0.76);
-  // biome 边缘过渡：向不同邻居渗色，并随噪声深浅不一。
-  float bN = tile.y > 0.5 ? biomeAt(tile + vec2(0.0, -1.0)) : 0.0;
-  float bS = tile.y < WORLD.y - 1.5 ? biomeAt(tile + vec2(0.0, 1.0)) : 0.0;
-  float bW = tile.x > 0.5 ? biomeAt(tile + vec2(-1.0, 0.0)) : 0.0;
-  float bE = tile.x < WORLD.x - 1.5 ? biomeAt(tile + vec2(1.0, 0.0)) : 0.0;
-  float edgeSeed = hash(floor(world * 2.0) + 9.1) * 0.35;
-  if (bW != biome && f.x < 0.32) col = mix(col, landKindColor(bW), smoothstep(0.32, 0.04, f.x) * (0.45 + edgeSeed));
-  if (bE != biome && f.x > 0.68) col = mix(col, landKindColor(bE), smoothstep(0.68, 0.96, f.x) * (0.45 + edgeSeed));
-  if (bN != biome && f.y < 0.32) col = mix(col, landKindColor(bN), smoothstep(0.32, 0.04, f.y) * (0.45 + edgeSeed));
-  if (bS != biome && f.y > 0.68) col = mix(col, landKindColor(bS), smoothstep(0.68, 0.96, f.y) * (0.45 + edgeSeed));
-  // 岛屿边界描边：外缘上亮下暗。
-  bool edgeTop = tile.y < 0.5 || bN < 0.5 || bW < 0.5;
-  bool edgeBottom = tile.y > WORLD.y - 1.5 || bS < 0.5 || bE < 0.5;
-  if (edgeTop && f.y < 0.18) col = uSeason > 2.5 ? RGB(212, 215, 198) : RGB(193, 189, 139);
-  if (edgeBottom && f.y > 0.7) col = RGB(73, 71, 90);
+  // biome 边缘过渡：向不同邻居渗色，并随噪声深浅不一。格中心的像素跳过邻格采样。
+  bool nearEdge = f.x < 0.34 || f.x > 0.66 || f.y < 0.34 || f.y > 0.66;
+  if (nearEdge) {
+    float bN = tile.y > 0.5 ? biomeAt(tile + vec2(0.0, -1.0)) : 0.0;
+    float bS = tile.y < WORLD.y - 1.5 ? biomeAt(tile + vec2(0.0, 1.0)) : 0.0;
+    float bW = tile.x > 0.5 ? biomeAt(tile + vec2(-1.0, 0.0)) : 0.0;
+    float bE = tile.x < WORLD.x - 1.5 ? biomeAt(tile + vec2(1.0, 0.0)) : 0.0;
+    float edgeSeed = hash(floor(world * 2.0) + 9.1) * 0.35;
+    if (bW != biome && f.x < 0.32) col = mix(col, landKindColor(bW), smoothstep(0.32, 0.04, f.x) * (0.45 + edgeSeed));
+    if (bE != biome && f.x > 0.68) col = mix(col, landKindColor(bE), smoothstep(0.68, 0.96, f.x) * (0.45 + edgeSeed));
+    if (bN != biome && f.y < 0.32) col = mix(col, landKindColor(bN), smoothstep(0.32, 0.04, f.y) * (0.45 + edgeSeed));
+    if (bS != biome && f.y > 0.68) col = mix(col, landKindColor(bS), smoothstep(0.68, 0.96, f.y) * (0.45 + edgeSeed));
+    // 岛屿边界描边：外缘上亮下暗。
+    bool edgeTop = tile.y < 0.5 || bN < 0.5 || bW < 0.5;
+    bool edgeBottom = tile.y > WORLD.y - 1.5 || bS < 0.5 || bE < 0.5;
+    if (edgeTop && f.y < 0.18) col = uSeason > 2.5 ? RGB(212, 215, 198) : RGB(193, 189, 139);
+    if (edgeBottom && f.y > 0.7) col = RGB(73, 71, 90);
+  }
   // 火的焦土色。
   float fire = fields.a;
   if (fire > 0.02) col = mix(col, RGB(52, 38, 38), clamp(fire * 0.6, 0.0, 0.55));
   // 坡向光照与晴光暖调。
-  col *= slopeShade(tile, night);
+  col *= slopeShade(world, night);
   col = mix(col, col * vec3(1.07, 1.03, 0.92), uSunBoost * 0.5);
-  // 积雪。
-  col = mix(col, RGB(215, 222, 212), uSnow * 0.84);
-  // 地面天气：雨后湿洼与残雪点。
-  float patch = hash(floor(world) + 5.7);
-  if (uWeather.y > 0.08 && wet > 0.74 && patch > 0.62) col = mix(col, RGB(118, 155, 154), uWeather.y * 0.42);
-  if (uSnow > 0.08 && patch > 0.45) col = mix(col, RGB(228, 232, 221), uSnow * 0.6);
+  // 积雪：覆盖度带噪声起伏，让雪线有机而非整格一致。
+  float snowNoise = 0.72 + vnoise(world * 0.9 + 4.2) * 0.28;
+  col = mix(col, RGB(215, 222, 212), clamp(uSnow * snowNoise * 1.1, 0.0, 0.94));
+  // 地面天气：雨后湿洼点与残雪点（亚格点，避免逐格规律感）。
+  float wetSpot = hash(floor(world) + 5.7);
+  vec2 spotPos = vec2(hash(floor(world) + 2.9), hash(floor(world) + 8.4));
+  float dSpot = length(fract(world) - spotPos);
+  if (uWeather.y > 0.08 && wet > 0.74 && wetSpot > 0.62 && dSpot < 0.2) {
+    col = mix(col, RGB(118, 155, 154), uWeather.y * smoothstep(0.2, 0.05, dSpot));
+  }
+  if (uSnow > 0.08 && wetSpot > 0.4 && dSpot < 0.17) {
+    col = mix(col, RGB(228, 232, 221), uSnow * smoothstep(0.17, 0.04, dSpot) * 0.7);
+  }
   // 积水漫过陆地。
   if (waterLevel > 0.28) {
     float flood = clamp(waterLevel * 0.72, 0.0, 0.9);
@@ -366,10 +382,15 @@ export interface TerrainGL {
 }
 
 export function createTerrainGL(canvas: HTMLCanvasElement): TerrainGL | null {
+  const fail = (reason: string): null => {
+    // 供诊断读取：为什么这片森林退回了 2D 地形。
+    (globalThis as { __terrainGLError?: string }).__terrainGLError = reason;
+    return null;
+  };
   const gl = canvas.getContext('webgl2', {
     alpha: false, depth: false, stencil: false, antialias: false, powerPreference: 'high-performance',
   });
-  if (!gl) return null;
+  if (!gl) return fail('此浏览器不提供 WebGL2 上下文');
   try {
     const program = gl.createProgram()!;
     gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX_SRC));
@@ -392,20 +413,22 @@ export function createTerrainGL(canvas: HTMLCanvasElement): TerrainGL | null {
     const tileCount = WORLD_W * WORLD_H;
     const fieldsData = new Uint8Array(tileCount * 4);
     const marksData = new Uint8Array(tileCount * 4);
-    const makeTexture = (): WebGLTexture => {
+    const makeTexture = (filter: number): WebGLTexture => {
       const tex = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, WORLD_W, WORLD_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       return tex;
     };
-    const fieldsTex = makeTexture();
-    const marksTex = makeTexture();
+    const fieldsTex = makeTexture(gl.NEAREST);
+    const marksTex = makeTexture(gl.NEAREST);
+    const fieldsSmoothTex = makeTexture(gl.LINEAR);
     gl.uniform1i(gl.getUniformLocation(program, 'uFields'), 0);
     gl.uniform1i(gl.getUniformLocation(program, 'uMarks'), 1);
+    gl.uniform1i(gl.getUniformLocation(program, 'uFieldsSmooth'), 2);
 
     const u = (name: string) => gl.getUniformLocation(program, name)!;
     const loc = {
@@ -448,9 +471,12 @@ export function createTerrainGL(canvas: HTMLCanvasElement): TerrainGL | null {
       render(world, camera, env, weather, visualTime) {
         if (lost || gl.isContextLost()) return;
         packFields(world);
-        // texSubImage2D 写入当前激活纹理单元上的绑定纹理，先传场再传标记。
+        // texSubImage2D 写入当前激活纹理单元上的绑定纹理；场数据同时喂给逐格与平滑两个采样器。
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, fieldsTex);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WORLD_W, WORLD_H, gl.RGBA, gl.UNSIGNED_BYTE, fieldsData);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, fieldsSmoothTex);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WORLD_W, WORLD_H, gl.RGBA, gl.UNSIGNED_BYTE, fieldsData);
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, marksTex);
@@ -475,12 +501,13 @@ export function createTerrainGL(canvas: HTMLCanvasElement): TerrainGL | null {
       dispose() {
         gl.deleteTexture(fieldsTex);
         gl.deleteTexture(marksTex);
+        gl.deleteTexture(fieldsSmoothTex);
         gl.deleteBuffer(buffer);
         gl.deleteVertexArray(vao);
         gl.deleteProgram(program);
       },
     };
-  } catch {
-    return null;
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
   }
 }

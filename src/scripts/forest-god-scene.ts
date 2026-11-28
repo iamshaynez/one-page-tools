@@ -930,7 +930,7 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
       });
     },
     renderOnce() { render(0); },
-    diagnostics() { return { frames, fps: lastRawDt > 0 ? 1 / lastRawDt : 0, usedFallback, worker: motionWorker !== null, terrain: terrainGL && !terrainGL.failed() ? 'webgl' : '2d', visualTime, worldTime: world.time, followId }; },
+    diagnostics() { return { frames, fps: lastRawDt > 0 ? 1 / lastRawDt : 0, usedFallback, worker: motionWorker !== null, terrain: terrainGL && !terrainGL.failed() ? 'webgl' : '2d', visualTime, worldTime: world.time, followId, zoom: camera.zoom }; },
     getSelected() { return findEntity(world, selectedId); },
     dispose() {
       disposed = true; cancelAnimationFrame(raf); clearInterval(watchdog);
