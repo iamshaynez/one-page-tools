@@ -47,24 +47,24 @@ out vec4 fragColor;
 const vec2 WORLD = vec2(${WORLD_W}.0, ${WORLD_H}.0);
 const float TAU = 6.28318530718;
 
-// 季节地面色板：草甸 / 林地 / 河岸 / 岩石，对应旧 2D 版 GROUND 常量。
+// 季节地面色板：草甸 / 林地 / 河岸 / 岩石。春嫩绿、夏浓绿、秋金黄、冬冷灰。
 vec3 groundColor(float season, float kind) {
   if (season < 0.5) {
-    if (kind < 0.5) return RGB(119, 144, 100);
-    if (kind < 1.5) return RGB(111, 137, 93);
-    if (kind < 2.5) return RGB(156, 154, 114);
+    if (kind < 0.5) return RGB(122, 151, 96);
+    if (kind < 1.5) return RGB(105, 138, 90);
+    if (kind < 2.5) return RGB(158, 157, 116);
     return RGB(137, 135, 122);
   }
   if (season < 1.5) {
-    if (kind < 0.5) return RGB(127, 146, 93);
-    if (kind < 1.5) return RGB(115, 134, 84);
-    if (kind < 2.5) return RGB(169, 155, 107);
+    if (kind < 0.5) return RGB(112, 146, 78);
+    if (kind < 1.5) return RGB(100, 132, 74);
+    if (kind < 2.5) return RGB(172, 158, 104);
     return RGB(139, 133, 116);
   }
   if (season < 2.5) {
-    if (kind < 0.5) return RGB(153, 133, 85);
-    if (kind < 1.5) return RGB(125, 118, 80);
-    if (kind < 2.5) return RGB(174, 145, 102);
+    if (kind < 0.5) return RGB(172, 146, 72);
+    if (kind < 1.5) return RGB(126, 128, 70);
+    if (kind < 2.5) return RGB(180, 150, 96);
     return RGB(138, 123, 112);
   }
   if (kind < 0.5) return RGB(167, 175, 160);
@@ -210,6 +210,12 @@ float cloudShadowAt(vec2 world) {
   return shadow * alpha;
 }
 
+// 太阳方位的 2D 光方向（指向太阳）；树影、坡向光照与水面反光共用同一来源。
+vec2 sunDir2D() {
+  float angle = (uDay - 0.25) * TAU;
+  return normalize(vec2(cos(angle), sin(angle) * 0.5 + 0.55));
+}
+
 // 坡向光照：海拔场经 LINEAR 采样平滑求梯度（逐像素连续，无格台阶），太阳方位随昼夜转动。
 float slopeShade(vec2 world, float night) {
   vec2 grad = vec2(
@@ -218,10 +224,44 @@ float slopeShade(vec2 world, float night) {
   );
   if (grad.x == 0.0 && grad.y == 0.0) return 1.0;
   vec3 normal = normalize(vec3(-grad.x, -grad.y, 0.4));
-  float angle = (uDay - 0.25) * TAU;
-  vec2 lightDir = normalize(vec2(cos(angle), sin(angle) * 0.5 + 0.55));
+  vec2 lightDir = sunDir2D();
   float shade = clamp(dot(normal.xy, lightDir) * 0.5 + 0.62, 0.7, 1.16);
   return mix(shade, 1.0, night * 0.72);
+}
+
+// 树冠实时投影：沿太阳反方向步进采样树冠覆盖通道（marks.a）。
+// 清晨与黄昏影子被拉长，正午收拢到树底；夜晚无影。
+float canopyShadow(vec2 world) {
+  if (uDaylight < 0.07) return 0.0;
+  vec2 dir = -sunDir2D();
+  float len = mix(7.0, 2.0, clamp(uDaylight * 1.35, 0.0, 1.0));
+  float shade = 0.0;
+  for (int i = 1; i <= 6; i++) {
+    float t = len * (float(i) + 0.35) / 6.35;
+    vec2 p = world + dir * t;
+    if (p.x < 0.0 || p.y < 0.0 || p.x >= WORLD.x || p.y >= WORLD.y) break;
+    float c = texture(uMarks, p / WORLD).a;
+    shade = max(shade, c * (1.0 - float(i) / 7.0));
+  }
+  return clamp(shade, 0.0, 1.0) * clamp(uDaylight * 1.25, 0.0, 1.0);
+}
+
+// 火焰照亮：向周围采样火场强度，夜晚把邻近地面染成跳动的暖橙。
+float fireGlow(vec2 world) {
+  vec2 c = (world + 0.5) / WORLD;
+  vec2 d1 = vec2(1.7, 0.0) / WORLD, d2 = vec2(0.0, 1.7) / WORLD;
+  vec2 d3 = vec2(3.2, 0.0) / WORLD, d4 = vec2(0.0, 3.2) / WORLD;
+  float glow = texture(uFields, c).a * 0.75;
+  glow += texture(uFields, c + d1).a * 0.45;
+  glow += texture(uFields, c - d1).a * 0.45;
+  glow += texture(uFields, c + d2).a * 0.45;
+  glow += texture(uFields, c - d2).a * 0.45;
+  glow += texture(uFields, c + d3).a * 0.25;
+  glow += texture(uFields, c - d3).a * 0.25;
+  glow += texture(uFields, c + d4).a * 0.25;
+  glow += texture(uFields, c - d4).a * 0.25;
+  float flicker = 0.82 + 0.18 * sin(uTime * 7.3 + world.x * 2.7 + world.y * 1.9);
+  return clamp(glow, 0.0, 1.0) * flicker * mix(0.3, 1.0, clamp((0.42 - uDaylight) / 0.42, 0.0, 1.0));
 }
 
 vec3 landColor(vec2 tile, vec2 world, vec4 fields, vec4 marks, float night, float px) {
@@ -302,6 +342,15 @@ vec3 landColor(vec2 tile, vec2 world, vec4 fields, vec4 marks, float night, floa
     float ripple = sin(world.x * 2.1 + world.y * 1.4 + uTime * 1.6) * 0.5 + 0.5;
     col = mix(col, floodCol * (0.94 + ripple * 0.12), flood);
   }
+  // 树冠实时投影：随太阳方位移动、清晨黄昏拉长（略偏冷的天光色）。
+  float canopy = canopyShadow(world);
+  if (canopy > 0.004) col = mix(col, col * vec3(0.55, 0.62, 0.8), canopy * 0.75);
+  // 火焰照亮：黑夜里的火场把周围地面染成跳动的暖橙。
+  float fireLit = fireGlow(world);
+  if (fireLit > 0.004) {
+    col = mix(col, RGB(232, 128, 62), clamp(fireLit * 0.7, 0.0, 0.8));
+    col = min(col + vec3(0.5, 0.22, 0.06) * fireLit * 0.4, vec3(1.0));
+  }
   // 云影。
   col *= 1.0 - cloudShadowAt(world);
   return col;
@@ -316,7 +365,16 @@ vec3 waterColor(vec2 tile, vec2 world, vec4 fields, float night) {
   float flow = sin(world.x * 2.3 + world.y * 1.15 - uTime * (1.35 + uGust * 0.9) + hash(floor(world) + 2.2) * 5.0);
   col *= 0.94 + flow * 0.09;
   float sparkle = hash(floor(world * 2.0) + floor(uTime * (4.0 + uGust * 3.0)) * 0.37);
-  if (sparkle > 0.9) col = mix(col, RGB(180, 208, 193), 0.7);
+  if (sparkle > 0.9) col = mix(col, mix(RGB(180, 208, 193), RGB(244, 222, 160), uDaylight), 0.75);
+  // 日 / 月光的水面镜面反光带：沿太阳方位穿过水面的一条闪烁亮轴。
+  vec2 sunDir = sunDir2D();
+  vec2 toSun = world - uCam;
+  float across = dot(toSun, vec2(-sunDir.y, sunDir.x));
+  float band = exp(-across * across * 0.09);
+  float shimmer = vnoise(world * 3.1 + vec2(0.0, uTime * (1.6 + uGust))) * 0.65 + hash(floor(world * 2.0) + floor(uTime * 6.0) * 0.13) * 0.35;
+  vec3 glareColor = mix(RGB(172, 198, 224), RGB(255, 216, 132), uDaylight);
+  float glare = clamp(band * shimmer * (0.35 + uDaylight * 0.55), 0.0, 0.8);
+  col = mix(col, glareColor, glare);
   // 岸沫：邻接陆地的一侧泛起呼吸般的浅色带。
   float bN = tile.y > 0.5 ? biomeAt(tile + vec2(0.0, -1.0)) : 0.0;
   float bS = tile.y < WORLD.y - 1.5 ? biomeAt(tile + vec2(0.0, 1.0)) : 0.0;
@@ -352,11 +410,15 @@ void main() {
     if (biome >= 0.5) {
       if (biome == 4.0 || fields.b * 1.25 > 0.28) col = waterColor(tile, world, fields, night);
       else col = landColor(tile, world, fields, marks, night, px);
-      // 晨雾的径向轻雾。
+      // 晨雾贴地聚集：低海拔与远离视线中心处更浓，雾漫过河谷。
       if (uWeather.z > 0.01) {
+        float mistLift = clamp(1.0 - fields.r * 1.6, 0.0, 1.0);
         float r = length((s - uRes * 0.5) / uRes.y);
-        col = mix(col, RGB(195, 208, 196), uWeather.z * smoothstep(0.42, 0.95, r) * 0.28);
+        col = mix(col, RGB(200, 212, 201), uWeather.z * (0.05 + mistLift * 0.26) * smoothstep(0.25, 0.9, r));
       }
+      // 黄金时刻：日出日落把大地染成暖金。
+      float golden = clamp(1.0 - abs(uDaylight - 0.18) * 3.2, 0.0, 1.0);
+      if (golden > 0.01) col *= mix(vec3(1.0), vec3(1.17, 1.0, 0.76), golden * 0.75);
     }
   }
   fragColor = vec4(col, 1.0);
@@ -413,6 +475,28 @@ export function createTerrainGL(canvas: HTMLCanvasElement): TerrainGL | null {
     const tileCount = WORLD_W * WORLD_H;
     const fieldsData = new Uint8Array(tileCount * 4);
     const marksData = new Uint8Array(tileCount * 4);
+    // 树冠覆盖度图（喂给 marks.a 供实时投影 march 采样）；乔木生长缓慢，间隔重建即可。
+    const canopyMap = new Uint8Array(tileCount);
+    let canopyTick = 0;
+    function rebuildCanopy(world: World): void {
+      canopyMap.fill(0);
+      for (const plant of world.plants) {
+        if (!plant.alive || (plant.species !== 'oak' && plant.species !== 'pine') || plant.growth < 0.5) continue;
+        const cx = Math.floor(plant.x), cy = Math.floor(plant.y);
+        const radius = (plant.species === 'oak' ? 5.6 : 4.6) * Math.sqrt(clamp(plant.growth, 0, 1));
+        const strength = clamp(plant.growth * (0.45 + plant.health * 0.55), 0, 1) * 255;
+        const r = Math.ceil(radius);
+        for (let oy = -r; oy <= r; oy++) for (let ox = -r; ox <= r; ox++) {
+          const x = cx + ox, y = cy + oy;
+          if (x < 0 || y < 0 || x >= WORLD_W || y >= WORLD_H) continue;
+          const d = Math.hypot(ox, oy);
+          if (d > radius) continue;
+          const i = y * WORLD_W + x;
+          const v = strength * (1 - d / radius);
+          if (v > canopyMap[i]) canopyMap[i] = Math.round(v);
+        }
+      }
+    }
     const makeTexture = (filter: number): WebGLTexture => {
       const tex = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -440,6 +524,7 @@ export function createTerrainGL(canvas: HTMLCanvasElement): TerrainGL | null {
 
     function packFields(world: World): void {
       const { terrain } = world;
+      if (++canopyTick % 12 === 0) rebuildCanopy(world);
       for (let i = 0; i < tileCount; i++) {
         const o = i * 4;
         fieldsData[o] = Math.round(clamp(terrain.elevation[i], 0, 1) * 255);
@@ -449,7 +534,7 @@ export function createTerrainGL(canvas: HTMLCanvasElement): TerrainGL | null {
         marksData[o] = terrain.biome[i];
         marksData[o + 1] = terrain.trail[i];
         marksData[o + 2] = terrain.succession[i];
-        marksData[o + 3] = 0;
+        marksData[o + 3] = canopyMap[i];
       }
     }
 

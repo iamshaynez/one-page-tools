@@ -90,6 +90,9 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
   let lastEventId = world.events[0]?.id ?? 0;
   let previousFires = 0;
   let effects: Effect[] = [];
+  const ripples: { x: number; y: number; life: number; max: number }[] = [];
+  const bolts: { x: number; y: number; life: number; max: number; seed: number }[] = [];
+  let introProgress = 0;
   let userMovedCamera = false;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const terrainCanvas = document.createElement('canvas');
@@ -128,7 +131,7 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
     ctx.imageSmoothingEnabled = false;
     terrainGL?.resize(width, height);
     fit = Math.min(width / (WORLD_W + 20), height / (WORLD_H + 20));
-    if (!userMovedCamera) {
+    if (!userMovedCamera && introProgress >= 1) {
       camera.zoom = rect.width < 760 ? 1.5 : 1;
       cameraGoal = { ...camera };
     }
@@ -314,6 +317,87 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
     ctx.globalAlpha = 1;
   }
 
+  function drawRainRipples(dt: number): void {
+    // 雨点落在水面的扩散涟漪：像素十字环，随雨势生灭。
+    const z = scale();
+    if (weatherVisual.rain > 0.3) {
+      const halfW = width / z / 2 + 2, halfH = height / z / 2 + 2;
+      const spawn = weatherVisual.rain * dt * 140;
+      let count = Math.floor(spawn) + (Math.random() < spawn - Math.floor(spawn) ? 1 : 0);
+      while (count-- > 0 && ripples.length < 46) {
+        const x = camera.x + (Math.random() * 2 - 1) * halfW;
+        const y = camera.y + (Math.random() * 2 - 1) * halfH;
+        if (isWater(world, x, y)) ripples.push({ x, y, life: 0.55, max: 0.55 });
+      }
+    }
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      if ((ripples[i].life -= dt) <= 0) { ripples.splice(i, 1); continue; }
+      const progress = 1 - ripples[i].life / ripples[i].max;
+      const r = Math.max(1, Math.round(z * (0.22 + progress * 0.8)));
+      const px = Math.round(sx(ripples[i].x)), py = Math.round(sy(ripples[i].y));
+      ctx.fillStyle = '#cfe4dd';
+      ctx.globalAlpha = (1 - progress) * 0.5;
+      ctx.fillRect(px - r, py, r * 2, 1);
+      ctx.fillRect(px, py - r, 1, r * 2);
+      if (r > 2) {
+        const q = Math.max(1, Math.round(r * 0.6));
+        ctx.fillRect(px - q, py - q, q * 2, 1);
+        ctx.fillRect(px - q, py + q, q * 2, 1);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawBolts(dt: number): void {
+    // 雷暴的分叉闪电：视觉层随天气独立触发，与真实落雷的火场互为呼应。
+    const z = scale();
+    if (weatherVisual.storm > 0.5 && Math.random() < dt * 0.3 && bolts.length < 3) {
+      const x = camera.x + (Math.random() * 2 - 1) * width / z / 2;
+      const y = camera.y + (Math.random() * 2 - 1) * height / z / 2;
+      if (tileAt(world, x, y) >= 0) {
+        bolts.push({ x, y, life: 0.22, max: 0.22, seed: Math.floor(Math.random() * 9973) });
+        flash = Math.max(flash, 0.32);
+      }
+    }
+    for (let i = bolts.length - 1; i >= 0; i--) {
+      if ((bolts[i].life -= dt) <= 0) { bolts.splice(i, 1); continue; }
+      const bolt = bolts[i];
+      const alpha = clamp(bolt.life / bolt.max, 0, 1);
+      const screenX = Math.round(sx(bolt.x)), screenY = Math.round(sy(bolt.y));
+      const segments = 9;
+      const passes: [number, string, number][] = [[6, '#d9d7f2', 0.22], [2, '#f7f5da', alpha]];
+      for (const [w, color, passAlpha] of passes) {
+        ctx.globalAlpha = passAlpha;
+        ctx.fillStyle = color;
+        let jx = screenX;
+        for (let seg = 0; seg < segments; seg++) {
+          jx += Math.sin(bolt.seed + seg * 7.13) * z * 0.45;
+          const y0 = Math.round(screenY * seg / segments);
+          const y1 = Math.round(screenY * (seg + 1) / segments);
+          ctx.fillRect(Math.round(jx), y0, w, Math.max(1, y1 - y0 + 1));
+          if (seg === 3 || seg === 5) {
+            let bx = jx;
+            for (let branch = 0; branch < 4; branch++) {
+              bx += z * 0.5 * (seg === 3 ? 1 : -0.8);
+              ctx.fillRect(Math.round(bx), Math.round(y0 + branch * z * 0.9), Math.max(1, w - 1), Math.max(1, Math.round(z * 0.9)));
+            }
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function updateIntro(dt: number): void {
+    // 开场镜头：神明俯瞰缓缓降落；拖动画面或系统减弱动态时直接结束。
+    if (userMovedCamera || introProgress >= 1) return;
+    if (reducedMotion) { introProgress = 1; camera.zoom = 1; cameraGoal = { ...camera }; return; }
+    introProgress = Math.min(1, introProgress + dt / 3.6);
+    const ease = 1 - (1 - introProgress) * (1 - introProgress);
+    camera.zoom = lerp(1.5, 1, ease);
+    cameraGoal.zoom = camera.zoom;
+  }
+
   function drawStructures(): void {
     for (const structure of world.structures) {
       const x = sx(structure.x), y = sy(structure.y);
@@ -380,6 +464,13 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
       const x = sx(memorial.x), y = sy(memorial.y);
       if (x >= -20 && x <= width + 20 && y >= -20 && y <= height + 20) drawMemorial(ctx, memorial, x, y, z, env);
     }
+    // 太阳方位驱动的影子偏移：清晨黄昏拉长，正午收到脚边；与 GL 树冠投影同向。
+    const shadowEnv = environmentAt(world.time);
+    const sunAngle = (shadowEnv.day - 0.25) * Math.PI * 2;
+    const sunX = Math.cos(sunAngle), sunY = Math.sin(sunAngle) * 0.5 + 0.55;
+    const sunLen = Math.hypot(sunX, sunY) || 1;
+    const shadowShift = (0.45 + (1 - shadowEnv.daylight) * 0.75) / sunLen;
+    const shadowDX = -sunX * shadowShift * z, shadowDY = -sunY * shadowShift * 0.55 * z;
     // 所有地面阴影先画，避免后出现的生命踩进前者的阴影。
     for (const entity of entities) {
       if (!entity.alive && entity.deadFor > 1) continue;
@@ -387,9 +478,13 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
       const x = sx(position.x), y = sy(position.y);
       if (x < -60 || y < -80 || x > width + 60 || y > height + 50) continue;
       if ('growth' in entity && (entity.species === 'oak' || entity.species === 'pine')) {
+        // GL 模式的树影由树冠实时投影承担（方向与影长随太阳转动）；2D 回退路径保留椭圆影。
+        if (terrainGL && !terrainGL.failed()) continue;
         const heightPx = plantPixelHeight(entity, z);
         drawShadow(x, y + 2, Math.max(2, heightPx * 0.28), Math.round(heightPx * 0.34));
-      } else if ('behavior' in entity && entity.species !== 'bee') drawShadow(x, y + 1, Math.max(1, z * 0.45));
+      } else if ('behavior' in entity && entity.species !== 'bee') {
+        drawShadow(x + shadowDX, y + 1 + shadowDY, Math.max(1, z * 0.45));
+      }
     }
     for (const animal of world.animals) {
       const relevant = ['hunt', 'flee', 'seekFood', 'court', 'alert', 'fell', 'build', 'dig'].includes(animal.behavior);
@@ -454,9 +549,12 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
         const wy = 5 + hash2(world.seed + 333, n, 2) * 70 + Math.cos(visualTime * 0.5 + n) * 0.6;
         if (tileAt(world, wx, wy) < 0 || world.terrain.biome[tileAt(world, wx, wy)] === BIOME.VOID) continue;
         const pulse = Math.sin(visualTime * 3 + n * 2) > 0.05;
-        ctx.globalAlpha = night * (pulse ? 0.85 : 0.22);
         ctx.fillStyle = pulse ? '#f0d977' : '#a8bd75';
         const x = sx(wx), y = sy(wy);
+        // 萤火虫先铺一层柔光晕，再点出亮核。
+        ctx.globalAlpha = night * (pulse ? 0.16 : 0.04);
+        ctx.fillRect(x - 3, y - 3, pulse ? 8 : 7, pulse ? 8 : 7);
+        ctx.globalAlpha = night * (pulse ? 0.85 : 0.22);
         ctx.fillRect(x, y, pulse ? 2 : 1, pulse ? 2 : 1);
       }
       ctx.globalAlpha = 1;
@@ -645,6 +743,7 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
   function render(dt: number): void {
     visualTime += dt;
     updateWeatherVisual(weatherVisual, world.weather.kind, world.aurora, dt);
+    updateIntro(dt);
     updateCamera(dt);
     shakeX = shake > 0 ? Math.sin(visualTime * 91) * 2 : 0;
     shakeY = shake > 0 ? Math.cos(visualTime * 77) : 0;
@@ -670,7 +769,9 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
     drawFire();
     drawAmbient();
     drawEffects(dt);
+    drawRainRipples(dt);
     drawWeather();
+    drawBolts(dt);
     drawAuroraOverlay();
     const env = environmentAt(world.time);
     if (env.daylight < 0.3) {
@@ -864,8 +965,11 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
   function setWorld(next: World): void {
     world = next; selectedId = null; lastEventId = world.events[0]?.id ?? 0;
     lastTerrainAt = -1; effects = []; accumulator = 0; previousFires = 0; terrainDirty = true;
+    ripples.length = 0; bolts.length = 0;
     motionSamples.clear(); reactions.clear(); Object.assign(weatherVisual, createWeatherVisual());
     camera = { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1 }; cameraGoal = { ...camera }; userMovedCamera = false;
+    introProgress = reducedMotion || window.innerWidth < 760 ? 1 : 0;
+    if (introProgress === 0) camera.zoom = 1.5;
     followId = null; options.onFollow?.(null); lastTime = performance.now();
     resize();
     options.onSelect?.(null); options.onTick?.(world);
@@ -880,6 +984,9 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
   window.addEventListener('resize', resize);
   document.addEventListener('visibilitychange', onVisibility);
   resize();
+  if (reducedMotion || window.innerWidth < 760) introProgress = 1;
+  else camera.zoom = 1.5;
+  cameraGoal = { ...camera };
   raf = requestAnimationFrame(loop);
   watchdog = window.setInterval(watchdogTick, 50);
 
@@ -907,7 +1014,7 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
     },
     playCast,
     resetView() {
-      cancelFollow(); camera = { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1 }; cameraGoal = { ...camera }; userMovedCamera = false; resize();
+      cancelFollow(); camera = { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1 }; cameraGoal = { ...camera }; userMovedCamera = false; introProgress = 1; resize();
     },
     zoomBy(factor: number) {
       cancelFollow(); camera.zoom = clamp(camera.zoom * factor, 0.65, 3.4); cameraGoal = { ...camera }; userMovedCamera = true;
