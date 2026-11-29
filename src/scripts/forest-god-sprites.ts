@@ -12,6 +12,8 @@ export interface SpriteEnvironment {
   rainIntensity?: number;
   snowCover?: number;
   windStrength?: number;
+  /** 每格设备像素数：够大时启用近景细节层（树皮纹理、叶簇、眼神光）。 */
+  viewScale?: number;
 }
 
 /**
@@ -165,6 +167,18 @@ function growthStage(plant: Plant): number {
 
 function seasonOf(env: SpriteEnvironment): number {
   return mod4(env.seasonIndex);
+}
+
+/** 近景细节开关：每格超过约 30 设备像素时，启用树皮纹理、叶簇与眼神光等密绘层。 */
+function nearDetail(env: SpriteEnvironment): boolean {
+  return (env.viewScale ?? 0) > 30;
+}
+
+/** 逐株确定性的 0..1 伪哈希，用于近景细节点缀的位置。 */
+function detailHash(a: number, b: number): number {
+  let h = (Math.imul(a, 0x27d4eb2d) ^ Math.imul(b, 0x165667b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2545f491) >>> 0;
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
 
 function rainFor(env: SpriteEnvironment): number {
@@ -400,6 +414,14 @@ function drawOak(p: Pen, plant: Plant, stage: number, wind: number, env: SpriteE
   } else if (stage >= 2) {
     px(p, C.ink, 0, -11, 2, 3);
   }
+  // 近景：主干树皮的纵向裂纹与节疤，逐株确定。
+  if (nearDetail(env)) {
+    const seed = plant.id * 7 + plant.variant;
+    px(p, C.ink, -1, -14, 1, 10);
+    px(p, C.bark, 2, -9, 1, 7);
+    px(p, C.ink, 0, -5 + (seed % 2), 1, 1);
+    px(p, C.barkLight, -2, -12, 1, 4);
+  }
   if (bare) return;
   const leaf = broadPalette(env, plant.health);
   const w = wind;
@@ -434,6 +456,22 @@ function drawOak(p: Pen, plant: Plant, stage: number, wind: number, env: SpriteE
     px(p, C.gold, -9 + w, -24, 2, 2);
     px(p, C.bark, 8 + w, -25, 2, 3);
   }
+  // 近景：冠层内部的叶隙深影、受光叶尖与透过枝叶的光斑。
+  if (nearDetail(env)) {
+    const seed = plant.id * 7 + plant.variant;
+    const baseX = ancient ? -19 : -13, baseY = ancient ? -39 : -32;
+    const spanW = ancient ? 36 : 24, spanH = ancient ? 15 : 16;
+    for (let n = 0; n < 16; n++) {
+      const h1 = detailHash(seed, n);
+      const h2 = detailHash(seed + 31, n);
+      const h3 = detailHash(seed + 67, n);
+      const lx = baseX + w + Math.floor(h1 * spanW);
+      const ly = baseY + Math.floor(h2 * spanH);
+      if (h3 < 0.22) px(p, C.violet, lx, ly, 2, 1);
+      else if (h3 < 0.62) px(p, leaf.light, lx, ly, 1, 1);
+      else if (h3 < 0.78) px(p, C.gold, lx, ly, 1, 1);
+    }
+  }
 }
 
 function drawPine(p: Pen, plant: Plant, stage: number, wind: number, env: SpriteEnvironment): void {
@@ -461,6 +499,23 @@ function drawPine(p: Pen, plant: Plant, stage: number, wind: number, env: Sprite
   if (stage >= 3 && plant.fruit > 0.45 && !winter) {
     px(p, C.barkLight, -5 + wind, -20, 2, 3);
     px(p, C.bark, 6 + wind, -13, 2, 3);
+  }
+  // 近景：树干纵向纹理与各层针叶的受光针尖、层底阴影。
+  if (nearDetail(env)) {
+    const seed = plant.id * 11 + plant.variant;
+    px(p, C.ink, 0, -24, 1, 18);
+    px(p, C.barkLight, 1, -12, 1, 8);
+    for (let i = 0; i < tiers.length; i++) {
+      const tier = tiers[i];
+      const y = tier[0], half = tier[1] >> 1;
+      const sway = Math.round(wind * (1 - i / tiers.length));
+      px(p, leaf.dark, -half + 6 + sway, y + 4, 2, 1);
+      if (!winter) {
+        px(p, leaf.light, -half + 3 + sway, y + 1, 1, 1);
+        px(p, leaf.light, half - 6 + sway, y + 2, 1, 1);
+      }
+      if (detailHash(seed, i) > 0.6) px(p, C.cream, half - 10 + sway, y + 1, 1, 1);
+    }
   }
 }
 
@@ -735,6 +790,7 @@ interface Pose {
   looking: boolean;
   sniffing: boolean;
   stretching: boolean;
+  nearDetail: boolean;
   juvenile: boolean;
   adult: boolean;
 }
@@ -785,6 +841,7 @@ function poseFor(animal: Animal, env: SpriteEnvironment, reaction?: AnimalReacti
     looking: animal.behavior === 'look',
     sniffing: animal.behavior === 'sniff',
     stretching: animal.behavior === 'stretch',
+    nearDetail: nearDetail(env),
     juvenile,
     adult: maturity >= 1,
   };
@@ -795,9 +852,13 @@ function animalScale(animal: Animal): number {
   return 0.6 + 0.4 * Math.sqrt(maturity);
 }
 
-function eye(p: Pen, x: number, y: number, closed: boolean, night = false): void {
+function eye(p: Pen, x: number, y: number, closed: boolean, night = false, glint = false): void {
   if (closed) px(p, C.violet, x, y + 1, 2, 1);
-  else {
+  else if (glint) {
+    // 近景：瞳孔加宽并带一点受光的眼神。
+    px(p, C.eye, x, y, 2, 1);
+    px(p, '#e9f2e4', x + 1, y, 1, 1);
+  } else {
     px(p, C.eye, x, y, 1, 1);
     if (night) px(p, C.gold, x, y, 1, 1);
   }
@@ -874,7 +935,7 @@ function drawRabbit(p: Pen, animal: Animal, pose: Pose): void {
     px(p, light, 3 + pose.gait, -2, 2, 1);
     px(p, C.warm, 7, body - 5, 1, 1);
   }
-  eye(p, hx + 2, hy, rest || pose.blink, false);
+  eye(p, hx + 2, hy, rest || pose.blink, false, pose.nearDetail);
   if (pose.drinking) drinkRipple(p, 7);
   if (pose.courting) courtMark(p, -13 + pose.hop);
 }
@@ -962,7 +1023,7 @@ function drawDeer(p: Pen, animal: Animal, pose: Pose): void {
   px(p, fur, hx - 1, hy - 2 + pose.twitch, 2, 2);
   px(p, dark, hx + 2, hy - 2 - (pose.alert || pose.looking ? 1 : 0), 2, 2);
   if (pose.playing && !settled) px(p, light, 5 + pose.gait, -2, 2, 1);
-  eye(p, hx + 2, hy, pose.resting || pose.blink);
+  eye(p, hx + 2, hy, pose.resting || pose.blink, false, pose.nearDetail);
   if (animal.sex === 1 && pose.adult) antlers(p, hx, hy - 1, low || pose.sheltering);
   if (pose.drinking) drinkRipple(p, 9);
   if (pose.courting) courtMark(p, (animal.sex === 1 && pose.adult ? -24 : -18) + pose.hop);
@@ -1014,7 +1075,7 @@ function drawFox(p: Pen, animal: Animal, pose: Pose): void {
     px(p, C.rose, hx + 4, 0, 1, 1);
   }
   if (pose.playing && !settled) px(p, light, 4 + pose.gait, -2, 3, 1);
-  eye(p, hx + 2, hy, pose.resting || pose.blink, true);
+  eye(p, hx + 2, hy, pose.resting || pose.blink, true, pose.nearDetail);
   if (pose.following) px(p, light, hx - 1, hy - 3, 1, 2);
   if (pose.drinking) drinkRipple(p, 9);
   if (pose.courting) courtMark(p, -13 + pose.hop);
@@ -1067,7 +1128,7 @@ function drawWolf(p: Pen, animal: Animal, pose: Pose): void {
     px(p, C.rose, hx + 5, 0, 1, 1);
   }
   if (pose.playing && !settled) px(p, light, 5 + pose.gait, -2, 3, 1);
-  eye(p, hx + 2, hy, pose.resting || pose.blink, true);
+  eye(p, hx + 2, hy, pose.resting || pose.blink, true, pose.nearDetail);
   if (pose.hunting) px(p, C.cream, hx + 4, hy + 2, 1, 1);
   if (pose.drinking) drinkRipple(p, 10);
   if (pose.courting) courtMark(p, -17 + pose.hop);
@@ -1232,7 +1293,7 @@ function drawBeaver(p: Pen, animal: Animal, pose: Pose): void {
   // Paired incisors stay visible even when the animal is not gnawing.
   px(p, C.cream, hx + 4, hy + 2, 1, 2);
   px(p, C.warm, hx + 5, hy + 2, 1, 2);
-  eye(p, hx + 2, hy, settled || pose.blink);
+  eye(p, hx + 2, hy, settled || pose.blink, false, pose.nearDetail);
 
   if (pose.grooming) {
     px(p, light, hx + 1, -1, 4, 1);

@@ -488,6 +488,64 @@ function nearestAnimal(world: World, animal: Animal, accepted: string[], include
   return best;
 }
 
+const MIGRATE_DIRS: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/** 四方向草场普查：统计各方向扇区的可食植物数量，按捕食者压力折减，
+ *  只有当某方向显著优于原地时才给出迁徙目标——食物与天敌共同决定去向。 */
+function surveyPastures(world: World, animal: Animal, radius: number): { x: number; y: number } | null {
+  const rule = ANIMAL_RULES[animal.species];
+  const foodCounts = [0, 0, 0, 0];
+  let local = 0;
+  for (const plant of world.plants) {
+    if (!plant.alive || plant.growth < 0.3 || !rule.foods.includes(plant.species)) continue;
+    const px = plant.x - animal.x, py = plant.y - animal.y;
+    const d = Math.hypot(px, py);
+    if (d > radius) continue;
+    if (d <= 3.5) { local++; continue; }
+    for (let k = 0; k < 4; k++) {
+      if ((px * MIGRATE_DIRS[k][0] + py * MIGRATE_DIRS[k][1]) / d > 0.5) foodCounts[k]++;
+    }
+  }
+  if (local > 2) return null; // 脚边还有草，不必动身
+  let best = -1, bestScore = 2;
+  for (let k = 0; k < 4; k++) {
+    let score = foodCounts[k];
+    for (const predator of world.animals) {
+      if (!predator.alive || !rule.predators.includes(predator.species)) continue;
+      const vx = predator.x - animal.x, vy = predator.y - animal.y;
+      const d = Math.hypot(vx, vy);
+      if (d > radius || d < 0.5) continue;
+      if ((vx * MIGRATE_DIRS[k][0] + vy * MIGRATE_DIRS[k][1]) / d > 0.4) score -= 1.5;
+    }
+    if (score > bestScore) { bestScore = score; best = k; }
+  }
+  if (best < 0) return null;
+  const distance = radius + 3 + random(world) * 6;
+  return {
+    x: clamp(animal.x + MIGRATE_DIRS[best][0] * distance, 2, WORLD_W - 2),
+    y: clamp(animal.y + MIGRATE_DIRS[best][1] * distance, 2, WORLD_H - 2),
+  };
+}
+
+/** 四方向生物群落普查（季节迁徙用）：找出某类 biome 最密集的方向。 */
+function surveyBiome(world: World, animal: Animal, biome: number, radius: number): { x: number; y: number } | null {
+  let best = -1, bestCount = 1;
+  for (let k = 0; k < 4; k++) {
+    let count = 0;
+    for (let step = 2; step <= radius; step += 2) {
+      const i = tileAt(world, Math.floor(animal.x) + MIGRATE_DIRS[k][0] * step, Math.floor(animal.y) + MIGRATE_DIRS[k][1] * step);
+      if (i >= 0 && world.terrain.biome[i] === biome) count++;
+    }
+    if (count > bestCount) { bestCount = count; best = k; }
+  }
+  if (best < 0) return null;
+  const distance = radius + 2 + random(world) * 5;
+  return {
+    x: clamp(animal.x + MIGRATE_DIRS[best][0] * distance, 2, WORLD_W - 2),
+    y: clamp(animal.y + MIGRATE_DIRS[best][1] * distance, 2, WORLD_H - 2),
+  };
+}
+
 function hasPopulationRoom(world: World, species: AnimalSpecies): boolean {
   const count = world.animals.filter(a => a.alive && a.species === species).length;
   const caps: Record<AnimalSpecies, number> = { rabbit: 30, deer: 18, fox: 10, wolf: 8, bee: 28, frog: 16, beaver: 8 };
@@ -606,6 +664,17 @@ function chooseBehavior(world: World, animal: Animal, env: Environment): void {
         animal.think = 0.04 + random(world) * 0.04;
         return;
       }
+      // 视野内没有食物：普查四方向草场（食物密度减去捕食者压力），向更丰茂处迁徙。
+      if (rule.diet === 'herbivore' && animal.hunger > 0.5) {
+        const pasture = surveyPastures(world, animal, 16);
+        if (pasture) {
+          animal.behavior = 'migrate'; animal.targetId = null;
+          animal.tx = pasture.x; animal.ty = pasture.y;
+          animal.think = 0.45 + random(world) * 0.3;
+          if (random(world) < 0.3) logEvent(world, 'ecology', `附近的草场被啃食殆尽，${rule.name}循着气息向更丰茂的草地迁徙。`, animal.x, animal.y, animal.id);
+          return;
+        }
+      }
     } else {
       const prey = nearestAnimal(world, animal, rule.foods, rule.diet === 'carnivore');
       if (prey) {
@@ -675,11 +744,19 @@ function chooseBehavior(world: World, animal: Animal, env: Environment): void {
     animal.behavior = 'follow'; animal.targetId = parent.id; animal.think = 0.06;
     return;
   }
-  if ((animal.species === 'deer' || animal.species === 'rabbit') && animal.age >= rule.matureAt && random(world) < (hasTrait(animal, 'gentle') ? 0.5 : 0.28)) {
-    const herd = world.animals.find(a => a.alive && a.id !== animal.id && a.species === animal.species && distance(a, animal) > 4 && distance(a, animal) < rule.sense * 1.5);
-    if (herd) {
-      animal.behavior = 'follow'; animal.targetId = herd.id; animal.think = 0.06;
+  if ((animal.species === 'deer' || animal.species === 'rabbit') && animal.age >= rule.matureAt && animal.hunger < 0.75) {
+    // 迁徙中的同伴最有号召力：群体跟着领队一起上路，形成兽群川流。
+    const migrating = world.animals.find(a => a.alive && a.id !== animal.id && a.species === animal.species && a.behavior === 'migrate' && distance(a, animal) < rule.sense * 2);
+    if (migrating && random(world) < (hasTrait(animal, 'gentle') ? 0.75 : 0.55)) {
+      animal.behavior = 'follow'; animal.targetId = migrating.id; animal.think = 0.1;
       return;
+    }
+    if (random(world) < (hasTrait(animal, 'gentle') ? 0.5 : 0.28)) {
+      const herd = world.animals.find(a => a.alive && a.id !== animal.id && a.species === animal.species && distance(a, animal) > 4 && distance(a, animal) < rule.sense * 1.5);
+      if (herd) {
+        animal.behavior = 'follow'; animal.targetId = herd.id; animal.think = 0.06;
+        return;
+      }
     }
   }
   const sleepTime = rule.nocturnal ? env.daylight > 0.72 : env.daylight < 0.06;
@@ -714,6 +791,23 @@ function chooseBehavior(world: World, animal: Animal, env: Environment): void {
   if (random(world) < (hasTrait(animal, 'gentle') ? 0.38 : 0.2)) {
     animal.behavior = 'groom'; animal.targetId = null; animal.think = 0.035 + random(world) * 0.04;
     return;
+  }
+  // 季节迁徙：入冬向背风的林地避寒，开春循新芽回到开阔草甸。
+  if ((animal.species === 'deer' || animal.species === 'beaver') && animal.hunger < 0.6) {
+    const seekingForest = env.seasonIndex === 3 && random(world) < 0.09;
+    const seekingMeadow = env.seasonIndex === 0 && animal.age >= rule.matureAt && random(world) < 0.06;
+    if (seekingForest || seekingMeadow) {
+      const shelter = surveyBiome(world, animal, seekingForest ? BIOME.FOREST : BIOME.MEADOW, 9);
+      if (shelter) {
+        animal.behavior = 'migrate'; animal.targetId = null;
+        animal.tx = shelter.x; animal.ty = shelter.y;
+        animal.think = 0.5 + random(world) * 0.3;
+        if (random(world) < 0.3) logEvent(world, 'ecology', seekingForest
+          ? `寒冬来临，${rule.name}群向背风的林地迁徙。`
+          : `春回大地，${rule.name}群循着新芽回到开阔的草甸。`, animal.x, animal.y, animal.id);
+        return;
+      }
+    }
   }
   if (animal.species === 'deer') {
     let trailTile = -1, trailStrength = 45;
@@ -992,12 +1086,13 @@ function updateAnimal(world: World, animal: Animal, dt: number, env: Environment
   const d = Math.hypot(dx, dy);
   if (d < 0.3) {
     animal.vx = animal.vy = 0;
-    if (animal.behavior === 'wander' || animal.behavior === 'follow') { animal.behavior = 'rest'; animal.think = 0.03 + random(world) * 0.06; }
+    if (animal.behavior === 'wander' || animal.behavior === 'follow' || animal.behavior === 'migrate') { animal.behavior = 'rest'; animal.think = 0.03 + random(world) * 0.06; }
     return;
   }
   let speed = rule.speed * (animal.age < rule.matureAt ? 0.65 : 1) * (0.55 + animal.health * 0.45) * (hasTrait(animal, 'swift') ? 1.18 : 1);
   if (animal.behavior === 'flee' || animal.behavior === 'hunt') speed *= 1.35;
   if (animal.behavior === 'play') speed *= 1.15;
+  if (animal.behavior === 'migrate') speed *= 1.12;
   if (env.seasonIndex === 3) speed *= 0.86;
   if (world.weather.kind === 'mist') speed *= 0.86;
   if (world.weather.kind === 'snow') speed *= 0.76;

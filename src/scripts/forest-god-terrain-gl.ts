@@ -33,6 +33,7 @@ uniform float uDay;
 uniform float uDaylight;
 uniform float uSeason;
 uniform vec4 uWeather;    // cloud, rain, mist, storm
+uniform float uViewScale; // 每格设备像素数，驱动颗粒度 LOD：远景概括防闪斑，近景细密
 uniform float uGust;
 uniform float uAurora;
 uniform float uSnow;
@@ -40,7 +41,7 @@ uniform float uSunBoost;
 uniform float uRainbow;
 uniform sampler2D uFields;        // R=elevation G=moisture B=water A=fire（NEAREST，逐格）
 uniform sampler2D uFieldsSmooth;  // 同一数据，LINEAR 过滤：供坡向光照做双线性平滑
-uniform sampler2D uMarks;         // R=biome G=trail B=succession A=unused
+uniform sampler2D uMarks;         // R=biome G=trail B=succession A=canopy
 
 out vec4 fragColor;
 
@@ -267,6 +268,9 @@ float fireGlow(vec2 world) {
 vec3 landColor(vec2 tile, vec2 world, vec4 fields, vec4 marks, float night, float px) {
   float biome = marks.r * 255.0;
   vec2 f = fract(world);
+  // 颗粒度 LOD：远景淡出高频颗粒（防摩尔纹闪斑），近景解锁更细的纹理层。
+  float lodFar = clamp((uViewScale - 10.0) / 6.0, 0.0, 1.0);
+  float lodNear = clamp((uViewScale - 30.0) / 16.0, 0.0, 1.0);
   vec3 col = landKindColor(biome);
   float wet = fields.g;
   float waterLevel = fields.b * 1.25;
@@ -275,12 +279,13 @@ vec3 landColor(vec2 tile, vec2 world, vec4 fields, vec4 marks, float night, floa
     // 积雪时压平湿地对比，避免雪原出现格子被。
     col = mix(col, wetCol, 1.0 - uSnow * 0.9);
   }
-  // 地表细节：多八度噪声起伏 + 像素颗粒。
-  float detail = fbm(world * 2.7);
-  col *= 0.93 + detail * 0.14;
-  col *= 0.97 + hash(floor(world * 3.0) + 3.7) * 0.06;
+  // 地表细节：低频起伏恒定；高频噪声与像素颗粒只在够近时浮现。
+  float detail = fbm(world * 2.7) * (0.55 + lodFar * 0.45) * 0.14;
+  detail += (vnoise(world * 8.3 + 3.1) * 0.62 + vnoise(world * 17.1 + 9.7) * 0.38) * lodNear * 0.1;
+  col *= 0.94 + detail;
+  col *= 0.97 + hash(floor(world * 3.0) + 3.7) * (0.02 + 0.04 * lodFar);
   float speck = hash(floor(world) + 1.3);
-  {
+  if (lodFar > 0.2) {
     // 斑点落在格内随机亚格点上（对应旧版格内 1-2 像素小点），避免整格色块。
     vec2 speckPos = vec2(hash(floor(world) + 7.7), hash(floor(world) + 3.1));
     float dSpeck = length(fract(world) - speckPos);
@@ -294,6 +299,28 @@ vec3 landColor(vec2 tile, vec2 world, vec4 fields, vec4 marks, float night, floa
     } else {
       if (speck > 0.55 && dSpeck < 0.16) col = mix(col, RGB(165, 161, 143), smoothstep(0.16, 0.05, dSpeck));
       if (speck < 0.3 && dSpeck < 0.14) col = mix(col, RGB(92, 91, 100), smoothstep(0.14, 0.04, dSpeck));
+    }
+  }
+  // 近景专属：草甸与河岸的小草簇、林地与河岸的碎石，够近时地面才"长出"细节。
+  if (lodNear > 0.05 && biome < 3.5 && biome > 0.5) {
+    float tuftSeed = hash(floor(world) + 12.9);
+    if (biome < 1.5 || biome > 2.5) {
+      // 草簇：两三根受光草叶立在暗色基座上。
+      if (tuftSeed > 0.56) {
+        vec2 tuftPos = vec2(hash(floor(world) + 4.7), hash(floor(world) + 6.1)) * 0.76 + 0.12;
+        vec2 dT = fract(world) - tuftPos;
+        float blade = step(abs(dT.x + dT.y * 0.3), 0.05) * step(dT.y, 0.02) * step(-0.3, dT.y);
+        float tip = step(abs(dT.x + dT.y * 0.3), 0.05) * step(abs(dT.y + 0.28), 0.07);
+        float greener = tuftSeed > 0.8 ? 1.0 : 0.55;
+        col = mix(col, RGB(58, 88, 56), blade * lodNear * 0.6);
+        col = mix(col, mix(RGB(110, 142, 76), RGB(136, 164, 84), greener), tip * lodNear * 0.85);
+      }
+    } else if (tuftSeed > 0.74) {
+      // 林地碎石：一小一大的两粒石子与暗影。
+      vec2 stonePos = vec2(hash(floor(world) + 13.7), hash(floor(world) + 17.9)) * 0.68 + 0.16;
+      float dSt = length(fract(world) - stonePos);
+      col = mix(col, RGB(94, 92, 88), smoothstep(0.13, 0.1, dSt) * lodNear * 0.45);
+      col = mix(col, RGB(146, 142, 128), smoothstep(0.09, 0.05, dSt) * lodNear * 0.8);
     }
   }
   // 兽径。
@@ -516,7 +543,7 @@ export function createTerrainGL(canvas: HTMLCanvasElement): TerrainGL | null {
 
     const u = (name: string) => gl.getUniformLocation(program, name)!;
     const loc = {
-      res: u('uRes'), cam: u('uCam'), scale: u('uScale'), shake: u('uShake'),
+      res: u('uRes'), cam: u('uCam'), scale: u('uScale'), shake: u('uShake'), viewScale: u('uViewScale'),
       seed: u('uSeed'), time: u('uTime'), day: u('uDay'), daylight: u('uDaylight'), season: u('uSeason'),
       weather: u('uWeather'), gust: u('uGust'), aurora: u('uAurora'), snow: u('uSnow'),
       sunBoost: u('uSunBoost'), rainbow: u('uRainbow'),
@@ -569,6 +596,7 @@ export function createTerrainGL(canvas: HTMLCanvasElement): TerrainGL | null {
         gl.uniform2f(loc.res, canvas.width, canvas.height);
         gl.uniform2f(loc.cam, camera.x, camera.y);
         gl.uniform1f(loc.scale, camera.scale);
+        gl.uniform1f(loc.viewScale, camera.scale);
         gl.uniform2f(loc.shake, camera.shakeX, camera.shakeY);
         gl.uniform1f(loc.seed, (world.seed % 997) + 0.5);
         gl.uniform1f(loc.time, visualTime);

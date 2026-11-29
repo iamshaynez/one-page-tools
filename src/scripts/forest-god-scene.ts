@@ -112,6 +112,7 @@ export function createForestScene(canvas: HTMLCanvasElement, initialWorld: World
     return {
       time: visualTime, daylight: env.daylight, seasonIndex: env.seasonIndex, weather: world.weather.kind, reducedMotion,
       paused, rainIntensity: weatherVisual.rain, snowCover: weatherVisual.snow, windStrength: 0.7 + weatherVisual.gust * 1.8,
+      viewScale: scale(),
     };
   };
 

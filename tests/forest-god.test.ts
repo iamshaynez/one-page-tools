@@ -393,7 +393,9 @@ describe('森林之神 v3 · 自主工程与动态地貌', () => {
     expect(dam).toBeDefined();
     expect(dam!.progress).toBe(0.5);
     beaver.wood = 1; beaver.think = 0;
-    advanceWorld(world, 80);
+    // 朝向对准坝址：v4 的转向机制下初始朝向随机，弧线绕行走更长的路。
+    beaver.heading = Math.atan2(dam!.y - beaver.y, dam!.x - beaver.x);
+    advanceWorld(world, 120);
     expect(dam!.progress).toBe(1);
     expect(world.events.some(e => e.text.includes('木坝完工'))).toBe(true);
   });
@@ -665,5 +667,67 @@ describe('森林之神 v4 · 生机行为', () => {
     const migrated = deserializeWorld(JSON.stringify(data));
     expect(migrated.version).toBe(4);
     for (const animal of migrated.animals) expect(Number.isFinite(animal.heading)).toBe(true);
+  });
+
+  it('局部草场枯竭时，草食动物向食物更丰茂的方向迁徙', () => {
+    const { world, land } = isolatedWorld();
+    world.plants = [];
+    // 只在视野之外（鹿感知 10 格）的东侧留下一片草。
+    let placed = 0;
+    for (let dx = 11; dx <= 17 && placed < 4; dx += 2) {
+      for (let dy = -2; dy <= 2 && placed < 4; dy++) {
+        if (!isLand(world, land.x + dx, land.y + dy)) continue;
+        const result = applyPower(world, 'grass', land.x + dx, land.y + dy);
+        if (result.ok) {
+          world.plants.at(-1)!.growth = 0.7; // 嫩芽不算食物，催熟到可食
+          placed++;
+        }
+      }
+    }
+    expect(placed).toBeGreaterThanOrEqual(2);
+    const deer = animalAt(world, 'deer', land.x, land.y);
+    deer.age = 6;
+    deer.traits = ['swift', 'gentle']; // 固定特质，排除"好奇"触发嬉戏的干扰
+    let migrated = false;
+    for (let n = 0; n < 20 && !migrated; n++) {
+      deer.x = land.x; deer.y = land.y; deer.vx = 0; deer.vy = 0;
+      deer.hunger = 0.9; deer.thirst = 0; deer.energy = 1;
+      deer.think = 0;
+      stepWorld(world);
+      migrated = deer.behavior === 'migrate';
+    }
+    expect(deer.behavior).toBe('migrate');
+    expect(deer.tx).toBeGreaterThan(land.x); // 目标在食物所在的东侧
+  });
+
+  it('同种个体会跟随迁徙中的领队', () => {
+    const { world, land } = isolatedWorld();
+    const leader = animalAt(world, 'deer', land.x, land.y);
+    const follower = animalAt(world, 'deer', land.x + 3, land.y);
+    leader.behavior = 'migrate'; leader.targetId = null;
+    leader.tx = leader.x + 9; leader.ty = leader.y; leader.think = 100;
+    follower.x = land.x + 3; follower.y = land.y; follower.age = 6;
+    let sawFollowing = false;
+    for (let n = 0; n < 40 && !sawFollowing; n++) {
+      follower.think = 0; follower.hunger = 0; follower.thirst = 0; follower.energy = 1;
+      stepWorld(world);
+      sawFollowing = follower.behavior === 'follow' && follower.targetId === leader.id;
+    }
+    expect(sawFollowing).toBe(true);
+  });
+
+  it('入冬鹿群会向林地迁徙', () => {
+    const { world, land } = isolatedWorld();
+    const deer = animalAt(world, 'deer', land.x, land.y);
+    deer.age = 6;
+    deer.traits = ['swift', 'gentle'];
+    world.time = 36.3; // DAYS_PER_SEASON=12 → seasonIndex 3（冬）
+    let migrated = false;
+    for (let n = 0; n < 80 && !migrated; n++) {
+      deer.think = 0; deer.hunger = 0.2; deer.thirst = 0; deer.energy = 1;
+      stepWorld(world);
+      migrated = deer.behavior === 'migrate';
+    }
+    expect(migrated).toBe(true);
   });
 });

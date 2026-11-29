@@ -18,7 +18,7 @@ export type PlantSpecies = 'grass' | 'flower' | 'berry' | 'oak' | 'pine' | 'fern
 export type AnimalSpecies = 'rabbit' | 'deer' | 'fox' | 'wolf' | 'bee' | 'frog' | 'beaver';
 export type WeatherKind = 'clear' | 'rain' | 'storm' | 'mist' | 'snow';
 export type Season = '春' | '夏' | '秋' | '冬';
-export type Behavior = 'wander' | 'rest' | 'seekFood' | 'drink' | 'flee' | 'hunt' | 'court' | 'follow' | 'alert' | 'groom' | 'play' | 'shelter' | 'dig' | 'fell' | 'build' | 'look' | 'sniff' | 'stretch';
+export type Behavior = 'wander' | 'rest' | 'seekFood' | 'drink' | 'flee' | 'hunt' | 'court' | 'follow' | 'alert' | 'groom' | 'play' | 'shelter' | 'dig' | 'fell' | 'build' | 'look' | 'sniff' | 'stretch' | 'migrate';
 export type Power = 'inspect' | 'rain' | 'sun' | 'storm' | 'bless' | 'lightning' | 'mist' | 'snow' | 'aurora' | PlantSpecies | AnimalSpecies;
 export type EventKind = 'birth' | 'death' | 'weather' | 'divine' | 'ecology' | 'fire' | 'bond' | 'milestone';
 
