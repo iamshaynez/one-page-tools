@@ -1,0 +1,301 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+<Base
+  title="Kimi K3.1 Pro · 模型能力测试 - 始皇帝的摇摇车"
+  description="Kimi K3.1 Pro 独立生成：秦始皇身着冕服，在秦宫高台乘做旧喜羊羊儿童摇摇车。全程序 Three.js 建模、非线性惯性、彩灯与 WebAudio 童谣。"
+  keywords={['Kimi K3.1 Pro', '模型能力测试', '始皇帝的摇摇车', 'Three.js', '中式梦核']}
+>
+  <main class="kq-stage" id="kq-stage">
+    <canvas id="kq-canvas" aria-label="秦始皇乘喜羊羊摇摇车的三维秦宫场景"></canvas>
+    <div class="kq-grain" aria-hidden="true"></div>
+
+    <header class="kq-header">
+      <a class="kq-back" href="/tools/qinride/" aria-label="返回模型选择">← <span>模型展厅</span></a>
+      <div class="kq-model" aria-label="当前模型 Kimi K3.1 Pro">
+        <span class="kq-model-kicker">MODEL CAPABILITY TEST</span>
+        <strong>Kimi K3.1 Pro</strong>
+        <span class="kq-vendor">Moonshot AI · 月之暗面</span>
+      </div>
+      <nav class="kq-controls" aria-label="场景控制">
+        <button id="kq-lights" type="button" aria-pressed="true"><span class="kq-dot kq-dot-color"></span><span>彩灯 · 开</span></button>
+        <button id="kq-sound" type="button" aria-pressed="false"><span class="kq-dot"></span><span>童谣 · 启用</span></button>
+        <button id="kq-quality" type="button" aria-label="切换渲染画质"><span>画质 · 细腻</span></button>
+      </nav>
+    </header>
+
+    <section class="kq-title" aria-labelledby="kq-heading">
+      <p class="kq-chapter"><span>咸阳宫幻夜</span><i></i><span>第壹号展品</span></p>
+      <h1 id="kq-heading">始皇帝的<br /><em>摇摇车</em></h1>
+      <p class="kq-poem">冕旒不动千载重，<br />一元摇回童年梦。</p>
+      <div class="kq-seal" aria-hidden="true">秦</div>
+    </section>
+
+    <aside class="kq-spec" aria-label="展品材质说明">
+      <p>玄色冕服 <span>IMPERIAL SILK</span></p>
+      <p>旧塑料羊车 <span>AGED ABS</span></p>
+      <p>秦宫丹墀 <span>PALACE · 221 BCE</span></p>
+    </aside>
+
+    <footer class="kq-footer">
+      <div class="kq-status">
+        <span class="kq-live"></span>
+        <span id="kq-state">御驾轻摇 · 次级惯性运行中</span>
+      </div>
+      <div class="kq-actions">
+        <button class="kq-coin" id="kq-boost" type="button"><span class="kq-coin-icon">壹</span><span>投币加摇<small>22 秒御驾狂欢</small></span></button>
+        <button id="kq-motion" type="button" aria-pressed="true">摇动 · 开</button>
+        <button id="kq-reset" type="button">复位视角</button>
+      </div>
+      <p class="kq-hint">拖动环视 <i>·</i> 滚轮推近 <i>·</i> 声音需手动启用</p>
+    </footer>
+
+    <div class="kq-loading" id="kq-loading" role="status" aria-live="polite">
+      <div class="kq-loader-s" aria-hidden="true">秦</div>
+      <p class="kq-loading-title">正在唤醒咸阳宫</p>
+      <div class="kq-progress"><i id="kq-progress"></i></div>
+      <p id="kq-loading-label">备冕服、修羊车、点宫灯</p>
+      <span>全部模型与纹理由本地程序生成 · 无外部模型</span>
+    </div>
+
+    <div class="kq-fatal" id="kq-fatal" hidden role="alert">
+      <div class="kq-fatal-card">
+        <span class="kq-fatal-seal">止</span>
+        <h2>宫门暂未开启</h2>
+        <p id="kq-error">浏览器未能建立 WebGL2 场景。</p>
+        <button id="kq-retry" type="button">重新进入</button>
+        <a href="/tools/qinride/">返回模型展厅</a>
+      </div>
+    </div>
+    <p class="kq-sr" id="kq-announcement" aria-live="polite"></p>
+    <noscript><div class="kq-noscript">此三维展品需要启用 JavaScript。</div></noscript>
+  </main>
+</Base>
+
+<style>
+  :global(html), :global(body) { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080d12 !important; }
+  :global(body) { color: #e8ddc7; font-family: "Noto Serif SC", "Songti SC", serif; }
+  .kq-stage { position: fixed; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 40%, #18272a, #080d12 72%); }
+  #kq-canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+  .kq-stage [hidden] { display: none !important; }
+  .kq-grain { position: absolute; inset: 0; pointer-events: none; opacity: .2; mix-blend-mode: soft-light; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.18'/%3E%3C/svg%3E"); }
+  .kq-header { position: absolute; z-index: 4; top: 0; left: 0; right: 0; min-height: 100px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; padding: 25px 30px; pointer-events: none; background: linear-gradient(to bottom, rgba(3,7,9,.68), transparent); }
+  .kq-back { pointer-events: auto; justify-self: start; display: flex; align-items: center; gap: 10px; color: #c7bda9; text-decoration: none; font-size: 13px; letter-spacing: .15em; padding: 10px 0; transition: color .2s; }
+  .kq-back:hover { color: #f5d89c; }
+  .kq-model { text-align: center; display: flex; flex-direction: column; align-items: center; line-height: 1.3; }
+  .kq-model-kicker { color: #8d9b99; font: 9px/1.4 ui-monospace, monospace; letter-spacing: .28em; }
+  .kq-model strong { margin-top: 4px; color: #f0e7d6; font: 600 22px/1.25 ui-sans-serif, system-ui, sans-serif; letter-spacing: -.025em; }
+  .kq-vendor { margin-top: 5px; color: #b5a88f; font-size: 10px; letter-spacing: .18em; }
+  .kq-controls { pointer-events: auto; justify-self: end; display: flex; gap: 7px; }
+  button { font: inherit; }
+  .kq-controls button, .kq-actions > button { border: 1px solid rgba(204,183,142,.2); background: rgba(12,17,18,.58); backdrop-filter: blur(14px); color: #d7ccb7; border-radius: 2px; cursor: pointer; transition: border-color .2s, background .2s, color .2s; }
+  .kq-controls button { display: flex; align-items: center; gap: 7px; padding: 9px 11px; font: 11px/1.2 ui-sans-serif, system-ui, sans-serif; }
+  .kq-controls button:hover, .kq-actions > button:hover { border-color: rgba(226,192,125,.58); background: rgba(42,34,25,.72); color: #ffe4ad; }
+  .kq-controls button:focus-visible, .kq-actions button:focus-visible, .kq-fatal button:focus-visible { outline: 2px solid #d1ab62; outline-offset: 3px; }
+  .kq-dot { width: 5px; height: 5px; border-radius: 50%; background: #777; box-shadow: 0 0 0 transparent; }
+  button[aria-pressed="true"] .kq-dot { background: #a4c6b0; box-shadow: 0 0 8px #82b89c; }
+  button[aria-pressed="true"] .kq-dot-color { background: #ef9c68; box-shadow: 0 0 8px #df6984; }
+  .kq-title { position: absolute; z-index: 3; left: 4.2vw; top: 25%; pointer-events: none; text-shadow: 0 3px 20px #05090b; }
+  .kq-chapter { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; color: #b9a780; font-size: 10px; letter-spacing: .2em; }
+  .kq-chapter i { width: 26px; height: 1px; background: #8e7040; }
+  .kq-title h1 { margin: 0; color: #ded3bd; font-size: clamp(34px, 4vw, 64px); font-weight: 400; line-height: 1.24; letter-spacing: .11em; }
+  .kq-title h1 em { color: #c69854; font-style: normal; }
+  .kq-poem { margin: 22px 0 0; padding-left: 13px; border-left: 1px solid rgba(187,146,77,.5); color: #9e9b90; font-size: 12px; line-height: 2; letter-spacing: .18em; }
+  .kq-seal { margin-top: 22px; width: 29px; height: 29px; display: grid; place-items: center; border: 1px solid #86433a; color: #b45d4d; font-size: 17px; transform: rotate(-3deg); }
+  .kq-spec { position: absolute; z-index: 3; right: 31px; top: 35%; text-align: right; pointer-events: none; }
+  .kq-spec p { margin: 0 0 14px; color: #b5ab97; font-size: 11px; letter-spacing: .12em; }
+  .kq-spec span { display: block; margin-top: 4px; color: #677577; font: 8px/1.4 ui-monospace, monospace; letter-spacing: .17em; }
+  .kq-footer { position: absolute; z-index: 4; bottom: 0; left: 0; right: 0; padding: 45px 30px 24px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; pointer-events: none; background: linear-gradient(to top, rgba(3,7,9,.7), transparent); }
+  .kq-status { align-self: center; display: flex; align-items: center; gap: 8px; color: #9ba7a1; font: 10px/1.4 ui-sans-serif, system-ui, sans-serif; letter-spacing: .08em; }
+  .kq-live { width: 5px; height: 5px; border-radius: 50%; background: #7fa18d; box-shadow: 0 0 9px #6e9b84; animation: kq-breathe 2.4s ease-in-out infinite; }
+  .kq-actions { pointer-events: auto; display: flex; align-items: stretch; gap: 7px; }
+  .kq-actions > button { padding: 10px 15px; font: 11px/1.2 ui-sans-serif, system-ui, sans-serif; }
+  .kq-actions .kq-coin { display: flex; align-items: center; gap: 10px; padding: 8px 17px 8px 9px; border-color: rgba(196,147,73,.43); color: #e4c88f; text-align: left; }
+  .kq-coin-icon { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #a47c42; border-radius: 50%; color: #d5ac62; font-size: 16px; box-shadow: inset 0 0 0 3px rgba(162,123,64,.12); }
+  .kq-coin small { display: block; margin-top: 3px; color: #877a65; font-size: 8px; letter-spacing: .08em; }
+  .kq-coin:active .kq-coin-icon { transform: scale(.88); }
+  .kq-hint { justify-self: end; align-self: center; margin: 0; color: #798381; font: 9px/1.4 ui-sans-serif, system-ui, sans-serif; letter-spacing: .1em; }
+  .kq-hint i { margin: 0 5px; color: #8e734c; font-style: normal; }
+  .kq-loading, .kq-fatal { position: absolute; z-index: 20; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 44%, #182323, #080c0f 68%); transition: opacity .8s ease, visibility .8s; }
+  .kq-loading.kq-leave { opacity: 0; visibility: hidden; pointer-events: none; }
+  .kq-loader-s, .kq-fatal-seal { width: 60px; height: 60px; display: grid; place-items: center; border: 1px solid #955044; color: #c5735d; font-size: 36px; box-shadow: inset 0 0 25px rgba(141,65,48,.12); animation: kq-seal 3s ease-in-out infinite; }
+  .kq-loading-title { margin: 25px 0 17px; color: #d5c7ad; font-size: 17px; letter-spacing: .3em; }
+  .kq-progress { width: 210px; height: 1px; background: #263132; overflow: hidden; }
+  .kq-progress i { display: block; height: 100%; width: 4%; background: #b78b4f; box-shadow: 0 0 8px #a17743; transition: width .35s ease; }
+  #kq-loading-label { margin: 13px 0 28px; color: #8f9a94; font-size: 10px; letter-spacing: .15em; }
+  .kq-loading > span { color: #4e5c5c; font: 8px/1.4 ui-monospace, monospace; letter-spacing: .13em; }
+  .kq-fatal { background: rgba(5,9,11,.94); }
+  .kq-fatal-card { display: flex; flex-direction: column; align-items: center; max-width: 460px; padding: 35px; text-align: center; }
+  .kq-fatal-card h2 { margin: 22px 0 10px; font-weight: 400; letter-spacing: .18em; }
+  .kq-fatal-card p { color: #a69d8e; font-size: 13px; line-height: 1.8; word-break: break-word; }
+  .kq-fatal-card button { margin: 15px 0; padding: 10px 28px; border: 1px solid #8e6c3d; background: transparent; color: #d8b675; cursor: pointer; }
+  .kq-fatal-card a { color: #7f8d8b; font-size: 11px; }
+  .kq-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  .kq-noscript { position: absolute; z-index: 30; inset: 0; display: grid; place-items: center; background: #080d12; color: #d9c9aa; }
+  @keyframes kq-breathe { 50% { opacity: .35; } }
+  @keyframes kq-seal { 50% { opacity: .6; transform: translateY(-3px) rotate(2deg); } }
+  @media (max-width: 900px) {
+    .kq-header { grid-template-columns: 1fr auto; padding: 18px; }
+    .kq-model { grid-column: 1 / -1; grid-row: 1; pointer-events: none; }
+    .kq-back, .kq-controls { margin-top: 70px; }
+    .kq-controls { grid-column: 2; grid-row: 1; }
+    .kq-controls button { padding: 8px; font-size: 10px; }
+    .kq-title { left: 22px; top: 25%; }
+    .kq-title h1 { font-size: 35px; }
+    .kq-poem, .kq-spec { display: none; }
+    .kq-footer { grid-template-columns: 1fr; justify-items: center; padding: 30px 14px 16px; }
+    .kq-status { display: none; }
+    .kq-hint { justify-self: center; margin-top: 10px; }
+  }
+  @media (max-width: 560px) {
+    .kq-model strong { font-size: 19px; }
+    .kq-controls { gap: 4px; }
+    .kq-controls button { font-size: 9px; padding: 7px 6px; }
+    .kq-back span { display: none; }
+    .kq-title { top: 23%; }
+    .kq-title h1 { font-size: 29px; opacity: .9; }
+    .kq-chapter, .kq-seal { display: none; }
+    .kq-actions > button { padding: 9px 10px; font-size: 10px; }
+    .kq-actions .kq-coin { padding-right: 11px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kq-live, .kq-loader-s { animation: none; }
+    .kq-loading { transition: none; }
+  }
+</style>
+
+<script>
+  import { createKimiQinScene, type KimiSceneHandle } from '../../features/qinride-kimi/scene';
+  import { NurseryMusic } from '../../features/qinride-kimi/audio';
+
+  const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const canvas = byId<HTMLCanvasElement>('kq-canvas');
+  const loading = byId('kq-loading');
+  const fatal = byId('kq-fatal');
+  const progress = byId('kq-progress');
+  const loadingLabel = byId('kq-loading-label');
+  const announcement = byId('kq-announcement');
+  const soundButton = byId<HTMLButtonElement>('kq-sound');
+  const lightsButton = byId<HTMLButtonElement>('kq-lights');
+  const motionButton = byId<HTMLButtonElement>('kq-motion');
+  const qualityButton = byId<HTMLButtonElement>('kq-quality');
+  const stateLabel = byId('kq-state');
+  const music = new NurseryMusic();
+  const listeners = new AbortController();
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let scene: KimiSceneHandle | null = null;
+  let lightsOn = true;
+  let motionOn = !reducedMotion;
+  let disposed = false;
+
+  const setButton = (button: HTMLButtonElement, on: boolean, label: string) => {
+    button.setAttribute('aria-pressed', String(on));
+    const text = button.querySelector('span:last-child');
+    if (text) text.textContent = label;
+  };
+
+  const showError = (message: string) => {
+    fatal.hidden = false;
+    byId('kq-error').textContent = message;
+    loading.classList.add('kq-leave');
+    canvas.dataset.ready = 'false';
+  };
+
+  const updateMotion = () => {
+    setButton(motionButton, motionOn, `摇动 · ${motionOn ? '开' : '停'}`);
+    stateLabel.textContent = motionOn ? '御驾轻摇 · 次级惯性运行中' : '御驾暂驻 · 彩灯与音乐独立运行';
+  };
+  updateMotion();
+
+  const removeSoundListener = music.onChange((state) => {
+    setButton(soundButton, state.enabled, state.enabled ? '童谣 · 播放中' : '童谣 · 启用');
+    soundButton.title = state.enabled ? `Web Audio ${state.context}，点击静音` : '点击启用程序生成的童谣';
+  });
+
+  soundButton.addEventListener('click', async () => {
+    soundButton.disabled = true;
+    try {
+      const enabled = await music.toggle();
+      announcement.textContent = enabled ? '童谣已启用' : '童谣已静音';
+    } catch (error) {
+      announcement.textContent = error instanceof Error ? error.message : '声音启动失败';
+      soundButton.querySelector('span:last-child')!.textContent = '童谣 · 不可用';
+    } finally {
+      soundButton.disabled = false;
+    }
+  }, { signal: listeners.signal });
+  lightsButton.addEventListener('click', () => {
+    lightsOn = !lightsOn;
+    scene?.setLights(lightsOn);
+    setButton(lightsButton, lightsOn, `彩灯 · ${lightsOn ? '开' : '关'}`);
+    announcement.textContent = lightsOn ? '彩灯已开启' : '彩灯已关闭，童谣设置不变';
+  }, { signal: listeners.signal });
+  motionButton.addEventListener('click', () => {
+    motionOn = !motionOn;
+    scene?.setMotion(motionOn);
+    updateMotion();
+  }, { signal: listeners.signal });
+  qualityButton.addEventListener('click', () => {
+    if (!scene) return;
+    const high = scene.stats().quality !== 'high';
+    scene.setQuality(high);
+  }, { signal: listeners.signal });
+  byId('kq-boost').addEventListener('click', () => {
+    scene?.boost();
+    motionOn = true;
+    updateMotion();
+    stateLabel.textContent = '已投币 · 马达升速，冕旒随行';
+    announcement.textContent = '投币成功，摇摇车加速二十二秒';
+  }, { signal: listeners.signal });
+  byId('kq-reset').addEventListener('click', () => scene?.resetView(), { signal: listeners.signal });
+  byId('kq-retry').addEventListener('click', () => location.reload(), { signal: listeners.signal });
+
+  async function boot() {
+    try {
+      scene = await createKimiQinScene(canvas, {
+        reducedMotion,
+        onProgress(value, label) {
+          progress.style.width = `${Math.round(value * 100)}%`;
+          loadingLabel.textContent = label;
+        },
+        onError: showError,
+        onQuality(high) {
+          qualityButton.querySelector('span')!.textContent = `画质 · ${high ? '细腻' : '流畅'}`;
+          qualityButton.setAttribute('aria-pressed', String(high));
+        },
+      });
+      const high = scene.stats().quality === 'high';
+      qualityButton.querySelector('span')!.textContent = `画质 · ${high ? '细腻' : '流畅'}`;
+      qualityButton.setAttribute('aria-pressed', String(high));
+      loading.classList.add('kq-leave');
+      if (new URLSearchParams(location.search).has('test')) {
+        Object.assign(window, {
+          __kimiQin: {
+            stats: () => scene?.stats(),
+            audio: () => music.state(),
+            boost: () => scene?.boost(),
+            lights: (on: boolean) => { lightsOn = on; scene?.setLights(on); },
+            motion: (on: boolean) => { motionOn = on; scene?.setMotion(on); },
+            quality: (high: boolean) => scene?.setQuality(high),
+            reset: () => scene?.resetView(),
+          },
+        });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      showError(`无法呈现三维场景：${message}。请使用支持 WebGL2 的新版浏览器并开启硬件加速。`);
+    }
+  }
+  void boot();
+
+  const cleanup = () => {
+    if (disposed) return;
+    disposed = true;
+    listeners.abort();
+    removeSoundListener();
+    scene?.dispose();
+    void music.dispose();
+  };
+  addEventListener('pagehide', cleanup, { once: true });
+  document.addEventListener('astro:before-swap', cleanup, { once: true });
+</script>

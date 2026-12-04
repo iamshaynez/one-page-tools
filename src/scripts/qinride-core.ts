@@ -175,7 +175,7 @@ export const PHOTO_PIXEL_RATIO = 2.5;
 // 模型能力测试：每个版本由一个模型独立生成，这里登记已上线的模型卡片
 // ---------------------------------------------------------------------------
 export interface ModelCard {
-  /** URL hash 标识（#m=id） */
+  /** URL hash 标识（#m=id）；独立页面版本可用作稳定标识 */
   id: string;
   /** 模型名 */
   name: string;
@@ -185,8 +185,11 @@ export interface ModelCard {
   vendorMark: string;
   /** 测试上线日期 YYYY-MM-DD */
   date: string;
+  /** 独立版本的可选页面地址；留空则沿用原页内 hash 场景 */
+  href?: string;
 }
 
 export const MODEL_CARDS: ModelCard[] = [
   { id: 'glm53f', name: 'GLM-5.3-Flash', vendor: 'Z.ai · 智谱', vendorMark: 'zai', date: '2026-12-04' },
+  { id: 'kimi-k31-pro', name: 'Kimi K3.1 Pro', vendor: 'Moonshot AI · 月之暗面', vendorMark: 'moonshot', date: '2026-12-04', href: '/tools/qinride-kimi-k31-pro/' },
 ];

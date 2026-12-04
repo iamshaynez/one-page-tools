@@ -419,12 +419,26 @@ const jsonLd = [
         <text x="50" y="69" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="56" fill="#ffffff">Z</text>
       </svg>`;
     }
+    if (mark === 'moonshot') {
+      return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs><linearGradient id="moonshot-g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#30363a"/><stop offset="1" stop-color="#080b0d"/>
+        </linearGradient></defs>
+        <rect width="100" height="100" rx="24" fill="url(#moonshot-g)"/>
+        <path d="M69 18a34 34 0 1 0 13 52A30 30 0 0 1 69 18Z" fill="#e8e4da"/>
+        <path d="M39 35v31M39 51l22-17M39 51l24 17" fill="none" stroke="#161b1e" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+    }
     return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2b251e"/><text x="50" y="68" text-anchor="middle" font-size="46" font-weight="700" fill="#c9a35a" font-family="serif">模</text></svg>`;
   }
 
   let starting = false;
 
   async function enter(m: ModelCard): Promise<void> {
+    if (m.href) {
+      location.assign(m.href);
+      return;
+    }
     if (starting) return;
     starting = true;
     document.title = `${m.name} · 模型能力测试 - 始皇帝的摇摇车 · 玩具展馆`;
