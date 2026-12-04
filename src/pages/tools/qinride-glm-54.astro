@@ -1,0 +1,256 @@
+---
+// 《模型能力测试 · 始皇帝的摇摇车》GLM-5.4 版。
+// 与其他版本互为盲测：同一段生成提示词，各自独立实现。全幅沉浸展品页。
+import Base from '../../layouts/Base.astro';
+
+const title = 'GLM-5.4 · 模型能力测试 - 始皇帝的摇摇车';
+const description = '同一段生成提示词，交给 GLM-5.4 独立完成：秦始皇坐在喜羊羊儿童摇摇车上，在秦式大殿的前仰后合。全部几何、贴图与音乐均为运行时程序化生成，零外部资源。';
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+---
+<Base
+  title={title}
+  description={description}
+  keywords={['模型能力测试', 'GLM-5.4', '始皇帝的摇摇车', 'three.js', '秦始皇', '摇摇车', '中式梦核']}
+>
+  <script is:inline>
+    // 梦核只能在黑暗里发生
+    document.documentElement.dataset.theme = 'dark';
+  </script>
+
+  <main class="qr54" id="qr54">
+    <canvas id="stage" aria-label="秦始皇坐在喜羊羊摇摇车上，在秦式大殿里前仰后合的三维场景"></canvas>
+
+    <header class="qr-top">
+      <nav class="qr-back" aria-label="返回入口">
+        <a href="/tools/qinride/">← 选卡入口</a>
+        <span class="qr-sep"></span>
+        <a href="/">大厅</a>
+      </nav>
+      <div class="qr-title" id="qr-title">
+        <span class="qr-no">模型能力测试 · 同一提示词</span>
+        <h1>始皇帝的摇摇车</h1>
+        <span class="qr-ver">GLM-5.4</span>
+      </div>
+      <div class="qr-actions">
+        <button class="qr-btn" id="btn-sound" aria-pressed="true" title="声音开/关">🔊</button>
+        <button class="qr-btn" id="btn-coin" title="投一枚壹圆硬币">投币</button>
+        <button class="qr-btn" id="btn-view" title="归位相机">归位</button>
+        <button class="qr-btn" id="btn-full" title="全屏">⛶</button>
+      </div>
+    </header>
+
+    <footer class="qr-bottom">
+      <p class="qr-hint" id="qr-hint">拖动环视 · 滚轮推近 · 点「投币」开摇 · 首次点按任意处解锁声音</p>
+    </footer>
+
+    <div class="qr-coin-flash" id="coin-flash" aria-hidden="true"></div>
+
+    <div class="qr-veil" id="veil">
+      <span class="qr-veil-ring" aria-hidden="true"></span>
+      <p>殿门正在打开…</p>
+      <p class="qr-veil-sub">几何体与贴图正在运行时生成</p>
+    </div>
+
+    <div class="qr-fatal" id="fatal" hidden>
+      <p>这一版暂时无法呈现。</p>
+      <p class="muted small" id="fatal-msg"></p>
+      <a class="qr-btn" href="/tools/qinride/">← 回到选卡入口</a>
+    </div>
+
+    <details class="qr-about">
+      <summary>ℹ 关于这一版</summary>
+      <div class="qr-about__body">
+        <p>「模型能力测试 - 始皇帝的摇摇车」是一次同题盲测：所有参赛模型拿到完全相同的生成提示词，各自独立实现一个 three.js 场景，放在一起对比生成能力。这一版由 GLM-5.4 完成。</p>
+        <p>本页不加载任何外部资源：秦始皇的雕面与冕旒、小羊摇摇车的做旧塑料与彩灯、大殿的藻井星图与漆画壁画，全部由代码在浏览器里实时生成；儿童音乐由 Web Audio 现场合成（自编旋律）。首次点按页面后才有声音，是浏览器的自动播放策略要求。</p>
+      </div>
+    </details>
+  </main>
+</Base>
+
+<style is:global>
+  html, body { overflow: hidden; background: #060508 !important; }
+  .qr54 {
+    position: fixed; inset: 0; isolation: isolate; background: #060508;
+    color: #e8e2d6; font-family: var(--font-sans);
+  }
+  .qr54 *, .qr54 *::before, .qr54 *::after { box-sizing: border-box; }
+  .qr54 button { color: inherit; font-family: inherit; -webkit-tap-highlight-color: transparent; }
+  .qr54 [hidden] { display: none !important; }
+  .qr54 button:focus-visible, .qr54 a:focus-visible { outline: 1px solid #c9a35a; outline-offset: 3px; }
+  #stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #stage:active { cursor: grabbing; }
+
+  .qr-top {
+    position: absolute; z-index: 10; top: 0; left: 0; right: 0; padding: 16px 20px;
+    display: flex; align-items: flex-start; gap: 22px; pointer-events: none;
+    background: linear-gradient(to bottom, rgba(4, 3, 6, 0.78), rgba(4, 3, 6, 0.25) 60%, transparent);
+  }
+  .qr-top > * { pointer-events: auto; }
+  .qr-back { display: flex; align-items: center; gap: 10px; white-space: nowrap; padding-top: 4px; }
+  .qr-back a { color: rgba(232, 226, 214, 0.6); text-decoration: none; font-size: 0.88rem; letter-spacing: 0.06em; transition: color 0.15s; }
+  .qr-back a:hover { color: #c9a35a; }
+  .qr-sep { width: 1px; height: 14px; background: rgba(232, 226, 214, 0.18); }
+
+  .qr-title { opacity: 0; transform: translateY(-8px); transition: opacity 1.3s var(--ease), transform 1.3s var(--ease); text-align: center; flex: 1; }
+  .qr-title.shown { opacity: 1; transform: none; }
+  .qr-no { display: block; font-size: 0.64rem; letter-spacing: 0.34em; color: rgba(201, 163, 90, 0.85); margin-bottom: 7px; }
+  .qr-title h1 {
+    margin: 0; font-family: var(--font-serif); font-weight: 600; line-height: 1;
+    font-size: clamp(1.6rem, 3.2vw, 2.4rem); letter-spacing: 0.26em; color: #f2ecdf;
+    text-shadow: 0 0 26px rgba(201, 163, 90, 0.22);
+  }
+  .qr-ver {
+    display: inline-block; margin-top: 9px; padding: 2px 12px; font: 0.62rem var(--font-mono);
+    letter-spacing: 0.22em; color: #8fb0d8; border: 1px solid rgba(143, 176, 216, 0.3); border-radius: 999px;
+  }
+
+  .qr-actions { display: flex; gap: 6px; }
+  .qr-btn {
+    border: 1px solid rgba(232, 226, 214, 0.16); background: rgba(14, 12, 16, 0.6);
+    padding: 8px 14px; font-size: 0.78rem; letter-spacing: 0.1em; cursor: pointer;
+    backdrop-filter: blur(10px); transition: border-color 0.15s, color 0.15s, background 0.15s;
+  }
+  .qr-btn:hover { border-color: rgba(201, 163, 90, 0.7); color: #ffe9bd; background: rgba(26, 20, 16, 0.75); }
+  .qr-btn[aria-pressed="true"] { border-color: #c9a35a; color: #c9a35a; }
+  #btn-coin { border-color: rgba(200, 60, 58, 0.55); color: #f0c9c2; }
+  #btn-coin:hover { background: rgba(60, 18, 16, 0.7); border-color: #e0504a; color: #ffd9d2; }
+
+  .qr-bottom {
+    position: absolute; z-index: 9; left: 0; right: 0; bottom: 0; padding: 30px 14px calc(16px + env(safe-area-inset-bottom));
+    display: flex; justify-content: center; pointer-events: none;
+    background: linear-gradient(to top, rgba(4, 3, 6, 0.72), transparent);
+  }
+  .qr-hint { margin: 0; font-size: 0.68rem; letter-spacing: 0.2em; color: rgba(232, 226, 214, 0.38); transition: opacity 0.8s; text-align: center; }
+  .qr-hint.gone { opacity: 0; }
+
+  .qr-coin-flash {
+    position: absolute; z-index: 8; inset: 0; pointer-events: none; opacity: 0;
+    background: radial-gradient(circle at 50% 62%, rgba(255, 214, 130, 0.28), transparent 46%);
+  }
+  .qr-coin-flash.pop { animation: qr-flash 0.9s ease-out; }
+  @keyframes qr-flash { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
+
+  .qr-veil {
+    position: absolute; z-index: 40; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+    background: #060508; transition: opacity 1.3s var(--ease);
+  }
+  .qr-veil.lit { opacity: 0; pointer-events: none; }
+  .qr-veil-ring {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid rgba(201, 163, 90, 0.25); border-top-color: #c9a35a;
+    animation: qr-spin 1.1s linear infinite;
+  }
+  .qr-veil p { margin: 0; font-size: 0.82rem; letter-spacing: 0.4em; color: rgba(232, 226, 214, 0.7); }
+  .qr-veil-sub { font-size: 0.64rem !important; letter-spacing: 0.18em !important; color: rgba(232, 226, 214, 0.34) !important; }
+  @keyframes qr-spin { to { transform: rotate(360deg); } }
+
+  .qr-fatal {
+    position: absolute; z-index: 60; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background: #060508; text-align: center; padding: 24px;
+  }
+  .qr-fatal p { margin: 0; font-family: var(--font-serif); }
+  .qr-fatal .qr-btn { text-decoration: none; margin-top: 8px; }
+
+  .qr-about { position: fixed; left: 14px; bottom: 14px; z-index: 90; max-width: min(92vw, 460px); }
+  .qr-about summary {
+    list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 14px; font-size: 0.8rem; letter-spacing: 0.08em; color: rgba(232, 226, 214, 0.7);
+    background: rgba(18, 15, 14, 0.62); border: 1px solid rgba(232, 226, 214, 0.2);
+    border-radius: 999px; backdrop-filter: blur(8px); transition: color 0.15s, border-color 0.15s;
+  }
+  .qr-about summary::-webkit-details-marker { display: none; }
+  .qr-about summary:hover { color: #f2ecdf; border-color: rgba(232, 226, 214, 0.5); }
+  .qr-about__body {
+    margin-top: 10px; padding: 16px 18px; background: rgba(18, 15, 14, 0.88);
+    border: 1px solid rgba(232, 226, 214, 0.16); border-radius: 12px; backdrop-filter: blur(10px);
+    color: rgba(232, 226, 214, 0.82); max-height: 52vh; overflow-y: auto;
+  }
+  .qr-about__body p { margin: 0 0 8px; line-height: 1.9; font-size: 0.86rem; }
+  .qr-about__body p:last-child { margin-bottom: 0; }
+
+  @media (max-width: 640px) {
+    .qr-top { padding: 10px 10px; gap: 10px; }
+    .qr-title h1 { font-size: 1.22rem; letter-spacing: 0.16em; }
+    .qr-no { letter-spacing: 0.2em; }
+    .qr-btn { padding: 6px 9px; font-size: 0.7rem; }
+    .qr-back a { font-size: 0.78rem; }
+    .qr-bottom { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+    .qr-hint { font-size: 0.6rem; letter-spacing: 0.1em; }
+  }
+  @media (prefers-reduced-motion: reduce) { .qr-veil-ring { animation: none; } }
+</style>
+
+<script>
+  import type { SceneHandle } from '../../features/qinride-glm54/types';
+
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const canvas = $('stage') as HTMLCanvasElement;
+  const veil = $('veil');
+  const fatal = $('fatal');
+  const fatalMsg = $('fatal-msg');
+  const hint = $('qr-hint');
+  const btnSound = $('btn-sound');
+  const flash = $('coin-flash');
+  const listeners = new AbortController();
+  let muted = false;
+  let scene: SceneHandle | null = null;
+
+  function die(msg: string) {
+    fatal.hidden = false;
+    fatalMsg.textContent = msg;
+    veil.classList.add('lit');
+  }
+
+  function webglOK(): boolean {
+    try { return !!canvas.getContext('webgl2'); } catch { return false; }
+  }
+
+  btnSound.addEventListener('click', () => {
+    muted = !muted;
+    btnSound.setAttribute('aria-pressed', String(!muted));
+    btnSound.textContent = muted ? '🔇' : '🔊';
+    scene?.setMuted(muted);
+  }, { signal: listeners.signal });
+
+  $('btn-coin').addEventListener('click', () => {
+    scene?.insertCoin();
+    flash.classList.remove('pop');
+    void flash.offsetWidth;
+    flash.classList.add('pop');
+    hint.classList.add('gone');
+  }, { signal: listeners.signal });
+
+  $('btn-view').addEventListener('click', () => scene?.resetView(), { signal: listeners.signal });
+
+  $('btn-full').addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch { /* 全屏失败无所谓 */ }
+  }, { signal: listeners.signal });
+
+  setTimeout(() => hint.classList.add('gone'), 16000);
+
+  if (!webglOK()) {
+    die('此浏览器不支持 WebGL2，殿门推不开了。');
+  } else {
+    import('../../features/qinride-glm54/scene')
+      .then(({ createQinRideScene }) => createQinRideScene(canvas))
+      .then((handle) => {
+        scene = handle;
+        setTimeout(() => {
+          veil.classList.add('lit');
+          setTimeout(() => veil.remove(), 1500);
+          $('qr-title').classList.add('shown');
+        }, 80);
+      })
+      .catch((err: unknown) => {
+        const stack = err instanceof Error ? `${err.name}: ${err.message} @ ${(err.stack || '').split('\n')[1]?.trim()}` : String(err);
+        die(stack);
+      });
+  }
+
+  // 运行时异常兜底（也让无头检查能发现）
+  addEventListener('error', (e) => { if (fatal.hidden) die(e.message || '未知的暗影'); }, { signal: listeners.signal });
+  document.addEventListener('astro:before-swap', () => { listeners.abort(); scene?.dispose(); }, { once: true });
+</script>
