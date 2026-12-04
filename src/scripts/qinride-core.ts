@@ -170,3 +170,23 @@ export const RUN_SECONDS = 48;
 
 /** 精修留影时的像素比上限（相当于一次离线超分） */
 export const PHOTO_PIXEL_RATIO = 2.5;
+
+// ---------------------------------------------------------------------------
+// 模型能力测试：每个版本由一个模型独立生成，这里登记已上线的模型卡片
+// ---------------------------------------------------------------------------
+export interface ModelCard {
+  /** URL hash 标识（#m=id） */
+  id: string;
+  /** 模型名 */
+  name: string;
+  /** 厂商显示名 */
+  vendor: string;
+  /** 厂商标记，页面据此绘制 Logo */
+  vendorMark: string;
+  /** 测试上线日期 YYYY-MM-DD */
+  date: string;
+}
+
+export const MODEL_CARDS: ModelCard[] = [
+  { id: 'glm53f', name: 'GLM-5.3-Flash', vendor: 'Z.ai · 智谱', vendorMark: 'zai', date: '2026-12-04' },
+];

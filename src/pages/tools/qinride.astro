@@ -28,18 +28,33 @@ const jsonLd = [
   <main class="qinride" id="qinride">
     <canvas id="stage" aria-label="始皇帝的摇摇车 — 秦宫大殿正中一台喜羊羊儿童摇摇车，可拖拽环游的三维展品"></canvas>
 
+    <!-- 模型能力测试：先选模型卡片，再进入对应模型生成的版本 -->
+    <section class="qr-select" id="model-select" aria-label="选择模型，进入它生成的版本">
+      <div class="qr-select-bg" aria-hidden="true"><span class="qr-select-glyph">辇</span></div>
+      <a class="qr-back" href="/" aria-label="返回玩具大厅">← <span>大厅</span></a>
+      <div class="qr-select-head">
+        <span class="qr-select-eyebrow">玩具展馆 · 展品 之 三十二 · MULTI-MODEL BENCH</span>
+        <p class="qr-select-title">模型能力测试</p>
+        <p class="qr-select-sub">始皇帝的摇摇车 —— 每个版本由一个模型独立生成，选一张卡片进入。</p>
+      </div>
+      <div class="qr-cards" id="qr-cards"></div>
+      <p class="qr-select-foot">全程序化 THREE.JS · 无外部模型与贴图 · WEBGL2</p>
+    </section>
+
     <header class="qr-top">
       <a class="qr-back" href="/" aria-label="返回玩具大厅">← <span>大厅</span></a>
       <div class="qr-title" id="qr-title">
         <span class="qr-no">展品 之 三十二</span>
         <h1>始皇帝的摇摇车</h1>
         <span class="qr-en">THE FIRST EMPEROR'S KIDDIE RIDE</span>
+        <span class="qr-model-chip" id="model-chip" hidden></span>
       </div>
       <div class="qr-osd" id="qr-osd" aria-hidden="true">
         <span id="osd-state">▶ STANDBY</span>
         <span id="osd-clock">PM 11:58</span>
       </div>
       <nav class="qr-actions" aria-label="展品操作">
+        <button class="qr-btn" id="btn-model" title="返回模型选择">换模型</button>
         <button class="qr-btn" id="btn-full" title="全屏">⛶</button>
       </nav>
     </header>
@@ -53,6 +68,8 @@ const jsonLd = [
         <div><dt>彩灯</dt><dd>十八珠 · 四路走灯</dd></div>
         <div><dt>币制</dt><dd>人民币 · 壹圆</dd></div>
         <div><dt>使用年限</dt><dd>超龄服役</dd></div>
+        <div><dt>版本模型</dt><dd id="spec-model">—</dd></div>
+        <div><dt>测试上线</dt><dd id="spec-since">—</dd></div>
         <div><dt>此刻</dt><dd id="spec-state">待机</dd></div>
         <div><dt>姿态角</dt><dd id="spec-yaw">+0°</dd></div>
       </dl>
@@ -166,9 +183,88 @@ const jsonLd = [
 
   .qr-veil {
     position: absolute; z-index: 40; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
-    background: #0a0708; transition: opacity 1.4s var(--ease);
+    background: #0a0708; transition: opacity 1.2s var(--ease);
+    opacity: 0; pointer-events: none;
   }
-  .qr-veil.lit { opacity: 0; pointer-events: none; }
+  .qr-veil.on { opacity: 1; pointer-events: all; }
+
+  /* —— 模型选择入口 —— */
+  .qr-select {
+    position: absolute; z-index: 45; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; overflow: hidden;
+    background:
+      radial-gradient(1200px 700px at 50% 16%, rgba(201, 163, 90, 0.1), transparent 62%),
+      radial-gradient(900px 620px at 88% 92%, rgba(160, 52, 48, 0.12), transparent 65%),
+      #0a0708;
+    transition: opacity 0.7s var(--ease), visibility 0.7s;
+  }
+  .qr-select.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+  .qr-select-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .qr-select-glyph {
+    position: absolute; right: -4%; bottom: -17%; font-family: var(--font-serif); font-size: clamp(240px, 34vw, 470px);
+    line-height: 1; color: rgba(237, 230, 216, 0.045); user-select: none;
+  }
+  .qr-select-bg::before {
+    content: ''; position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(237, 230, 216, 0.028) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(237, 230, 216, 0.028) 1px, transparent 1px);
+    background-size: 56px 56px;
+    -webkit-mask-image: radial-gradient(760px 540px at 50% 42%, #000 28%, transparent 76%);
+    mask-image: radial-gradient(760px 540px at 50% 42%, #000 28%, transparent 76%);
+  }
+  .qr-select > .qr-back { position: absolute; top: 22px; left: 22px; z-index: 2; }
+  .qr-select-head { position: relative; margin-bottom: 36px; }
+  .qr-select-eyebrow { display: block; font: 0.62rem var(--font-mono); letter-spacing: 0.34em; color: var(--qr-gold); margin-bottom: 16px; }
+  .qr-select-title {
+    margin: 0; font-family: var(--font-serif); font-weight: 600; font-size: clamp(2rem, 5vw, 3rem);
+    letter-spacing: 0.3em; text-indent: 0.3em; line-height: 1; color: #f2ecdf;
+  }
+  .qr-select-sub { margin: 16px 0 0; font-size: 0.8rem; letter-spacing: 0.16em; color: var(--qr-muted); }
+  .qr-cards { position: relative; display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; margin-top: 28px; }
+  .qr-card {
+    position: relative; width: 300px; height: 190px; padding: 0; overflow: hidden; cursor: pointer;
+    border: 1px solid var(--qr-line); border-radius: 16px; background: #110c0b; text-align: left; color: var(--qr-ink);
+    transition: transform 0.28s var(--ease), border-color 0.28s, box-shadow 0.28s;
+  }
+  .qr-card:hover, .qr-card:focus-visible {
+    transform: translateY(-5px); border-color: rgba(201, 163, 90, 0.8);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), 0 0 34px rgba(201, 163, 90, 0.16);
+  }
+  .qr-card-mark { position: absolute; right: -34px; bottom: -46px; width: 214px; height: 214px; transform: rotate(-8deg); }
+  .qr-card-mark svg { width: 100%; height: 100%; display: block; }
+  /* 暗压：整卡压一层黑纱，让厂商 Logo 只从右下透出 */
+  .qr-card-shade {
+    position: absolute; inset: 0;
+    background: linear-gradient(128deg, rgba(10, 7, 8, 0.95) 30%, rgba(10, 7, 8, 0.6) 62%, rgba(10, 7, 8, 0.88));
+    transition: background 0.28s;
+  }
+  .qr-card:hover .qr-card-shade { background: linear-gradient(128deg, rgba(10, 7, 8, 0.92) 30%, rgba(10, 7, 8, 0.48) 62%, rgba(10, 7, 8, 0.86)); }
+  .qr-card-body { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: flex-start; padding: 18px 20px; }
+  .qr-card-live { position: absolute; top: 18px; right: 18px; width: 7px; height: 7px; border-radius: 50%; background: #43d97b; box-shadow: 0 0 10px rgba(67, 217, 123, 0.8); }
+  .qr-card-vendor { display: inline-flex; align-items: center; gap: 8px; font-size: 0.7rem; letter-spacing: 0.16em; color: var(--qr-muted); }
+  .qr-card-vendor i {
+    width: 22px; height: 22px; border-radius: 6px; overflow: hidden; display: inline-flex; flex: none;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
+  }
+  .qr-card-vendor i svg { width: 100%; height: 100%; display: block; }
+  .qr-card-name { margin-top: auto; font: 600 1.22rem/1.25 var(--font-mono); letter-spacing: 0.05em; color: #f4efe4; }
+  .qr-card-date { margin-top: 7px; font: 0.66rem var(--font-mono); letter-spacing: 0.2em; color: var(--qr-faint); }
+  .qr-card-go {
+    margin-top: 13px; display: inline-flex; align-items: center; gap: 8px;
+    font-size: 0.7rem; letter-spacing: 0.26em; color: var(--qr-gold);
+    opacity: 0; transform: translateX(-6px); transition: opacity 0.25s var(--ease), transform 0.25s var(--ease);
+  }
+  .qr-card-go em { font-style: normal; transition: transform 0.25s var(--ease); }
+  .qr-card:hover .qr-card-go, .qr-card:focus-visible .qr-card-go { opacity: 1; transform: none; }
+  .qr-card:hover .qr-card-go em { transform: translateX(4px); }
+  .qr-select-foot { position: relative; margin-top: 32px; font: 0.6rem var(--font-mono); letter-spacing: 0.3em; color: var(--qr-faint); }
+
+  .qr-model-chip {
+    display: inline-block; margin-top: 12px; padding: 4px 11px; border: 1px solid rgba(201, 163, 90, 0.5); border-radius: 999px;
+    font: 0.62rem var(--font-mono); letter-spacing: 0.16em; color: var(--qr-gold); background: rgba(201, 163, 90, 0.08);
+  }
+  .qr-model-chip[hidden] { display: none; }
   .qr-veil-ring { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(201, 163, 90, 0.25); border-top-color: var(--qr-gold); animation: qr-spin 1.1s linear infinite; }
   .qr-veil p { margin: 0; font-size: 0.8rem; letter-spacing: 0.4em; color: var(--qr-muted); }
   @keyframes qr-spin { to { transform: rotate(360deg); } }
@@ -192,6 +288,9 @@ const jsonLd = [
     .qr-actions { margin-left: auto; }
     .qr-btn { padding: 7px 10px; font-size: 0.72rem; }
     .qr-coin { padding: 10px 20px; font-size: 0.82rem; }
+    .qr-card { width: min(340px, 86vw); height: 176px; }
+    .qr-select-glyph { font-size: 240px; }
+    .qr-select-title { letter-spacing: 0.2em; text-indent: 0.2em; }
     .qr-hint { font-size: 0.62rem; letter-spacing: 0.12em; }
     .qr-bottom { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
   }
@@ -200,7 +299,7 @@ const jsonLd = [
 
 <script>
   import type { QinrideHandle, QinrideTick } from '../../scripts/qinride-scene';
-  import { SPEC_PANEL, RUN_SECONDS } from '../../scripts/qinride-core';
+  import { MODEL_CARDS, RUN_SECONDS, SPEC_PANEL, type ModelCard } from '../../scripts/qinride-core';
   import { download, toast } from '../../scripts/ui';
 
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -303,35 +402,99 @@ const jsonLd = [
 
   if (!webgl2OK()) {
     die('此浏览器不支持 WebGL2，无法呈现这座大殿。');
-  } else {
-    import('../../scripts/qinride-scene')
-      .then(({ createQinrideScene }) => createQinrideScene(canvas, {
+  }
+
+  // —— 模型选择入口：选卡 → 进入对应模型生成的版本 ——
+  const selectEl = $('model-select');
+  const cardsBox = $('qr-cards');
+
+  /** 厂商 Logo：卡片右下的暗压水印与左上的小瓷标共用同一份 SVG */
+  function markSVG(mark: string): string {
+    if (mark === 'zai') {
+      return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs><linearGradient id="zai-g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#5a8bff"/><stop offset="0.55" stop-color="#2e4fd8"/><stop offset="1" stop-color="#131c56"/>
+        </linearGradient></defs>
+        <rect width="100" height="100" rx="24" fill="url(#zai-g)"/>
+        <text x="50" y="69" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="56" fill="#ffffff">Z</text>
+      </svg>`;
+    }
+    return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2b251e"/><text x="50" y="68" text-anchor="middle" font-size="46" font-weight="700" fill="#c9a35a" font-family="serif">模</text></svg>`;
+  }
+
+  let starting = false;
+
+  async function enter(m: ModelCard): Promise<void> {
+    if (starting) return;
+    starting = true;
+    document.title = `${m.name} · 模型能力测试 - 始皇帝的摇摇车 · 玩具展馆`;
+    selectEl.classList.add('gone');
+    setTimeout(() => selectEl.remove(), 800);
+    veil.classList.add('on');
+    try {
+      const { createQinrideScene } = await import('../../scripts/qinride-scene');
+      const handle = await createQinrideScene(canvas, {
         onTick,
-        // 规格面板可见时（断点与样式一致）取景要让开右侧
         reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
-      }))
-      .then((handle) => {
-        scene = handle;
-        setTimeout(() => {
-          veil.classList.add('lit');
-          setTimeout(() => veil.remove(), 1700);
-          $('qr-title').classList.add('shown');
-          $('qr-spec').classList.add('shown');
-        }, 60);
-        if (new URLSearchParams(location.search).has('test')) {
-          Object.assign(window, { __qinride: {
-            stats: () => handle.stats(), dataUrl: () => handle.dataUrl(),
-            coin: () => handle.insertCoin(), pose: (t: number | null) => handle.pose(t),
-            quality: (q: 'high' | 'low') => handle.setQuality(q), snapshot: () => handle.snapshot(),
-            reset: () => handle.reset(),
-            view: (px: number, py: number, pz: number, tx?: number, ty?: number, tz?: number) => handle.view(px, py, pz, tx, ty, tz),
-          } });
-        }
-      })
-      .catch((err: unknown) => {
-        const stack = err instanceof Error ? `${err.name}: ${err.message} @ ${(err.stack || '').split('\n')[1]?.trim()}` : String(err);
-        die(stack);
       });
+      scene = handle;
+      const chip = $('model-chip');
+      chip.hidden = false;
+      chip.textContent = `${m.vendor} · ${m.name}`;
+      $('spec-model').textContent = m.name;
+      $('spec-since').textContent = m.date;
+      setTimeout(() => {
+        veil.classList.remove('on');
+        setTimeout(() => veil.remove(), 1700);
+        $('qr-title').classList.add('shown');
+        $('qr-spec').classList.add('shown');
+      }, 60);
+      if (new URLSearchParams(location.search).has('test')) {
+        Object.assign(window, { __qinride: {
+          stats: () => handle.stats(), dataUrl: () => handle.dataUrl(),
+          coin: () => handle.insertCoin(), pose: (t: number | null) => handle.pose(t),
+          quality: (q: 'high' | 'low') => handle.setQuality(q), snapshot: () => handle.snapshot(),
+          reset: () => handle.reset(),
+          view: (px: number, py: number, pz: number, tx?: number, ty?: number, tz?: number) => handle.view(px, py, pz, tx, ty, tz),
+          models: MODEL_CARDS,
+        } });
+      }
+    } catch (err: unknown) {
+      const stack = err instanceof Error ? `${err.name}: ${err.message} @ ${(err.stack || '').split('\n')[1]?.trim()}` : String(err);
+      die(stack);
+    }
+  }
+
+  for (const m of MODEL_CARDS) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'qr-card';
+    card.setAttribute('aria-label', `进入 ${m.name} 生成的版本（${m.vendor}，测试上线 ${m.date}）`);
+    card.innerHTML = `
+      <span class="qr-card-mark" aria-hidden="true">${markSVG(m.vendorMark)}</span>
+      <span class="qr-card-shade" aria-hidden="true"></span>
+      <span class="qr-card-live" aria-hidden="true"></span>
+      <span class="qr-card-body">
+        <span class="qr-card-vendor"><i aria-hidden="true">${markSVG(m.vendorMark)}</i>${m.vendor}</span>
+        <b class="qr-card-name">${m.name}</b>
+        <span class="qr-card-date">测试上线 · ${m.date}</span>
+        <span class="qr-card-go">进入这一版 <em>→</em></span>
+      </span>`;
+    card.addEventListener('click', () => {
+      location.hash = `#m=${m.id}`;
+      void enter(m);
+    }, { signal: listeners.signal });
+    cardsBox.appendChild(card);
+  }
+
+  bind('btn-model', () => { location.hash = ''; location.reload(); });
+
+  // 带 hash 直达：/tools/qinride/#m=glm53f 直接进入版本页
+  const directMatch = location.hash.match(/^#m=([\w-]+)$/);
+  const directModel = directMatch ? MODEL_CARDS.find((c) => c.id === directMatch[1]) : null;
+  if (directModel) {
+    selectEl.remove();
+    void enter(directModel);
   }
 
   addEventListener('error', (e) => { if (fatal.hidden) die(e.message || '未知的阴影'); }, { signal: listeners.signal });

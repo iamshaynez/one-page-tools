@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  DampedSpring, LED_MODES, LED_PALETTE, MELODY, MELODY_EIGHTHS, MUSIC_BASE_HZ, ROCK, RIDE, SPEC_PANEL,
+  DampedSpring, LED_MODES, LED_PALETTE, MELODY, MELODY_EIGHTHS, MODEL_CARDS, MUSIC_BASE_HZ, ROCK, RIDE, SPEC_PANEL,
   ledIntensity, ledModeAt, noteFreq, rockState,
 } from '../src/scripts/qinride-core';
 import { TOOLS, byKey } from '../src/data/tools';
@@ -74,15 +74,34 @@ describe('彩灯与八音盒', () => {
   });
 });
 
+describe('模型能力测试 — 模型卡片', () => {
+  it('至少登记了一张模型卡片，且 id 唯一、日期格式合法', () => {
+    expect(MODEL_CARDS.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(MODEL_CARDS.map((m) => m.id)).size).toBe(MODEL_CARDS.length);
+    for (const m of MODEL_CARDS) {
+      expect(m.id).toMatch(/^[\w-]+$/);
+      expect(m.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(m.vendor.length).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe('展品注册与页面', () => {
-  it('注册表收录 qinride，页面文件存在、断点与 SPEC_PANEL 一致、投币按钮就位', () => {
+  it('注册表收录 qinride，页面名即「模型能力测试」', () => {
     const tool = byKey('qinride');
     expect(tool).toBeTruthy();
     expect(tool!.icon).toBe('辇');
     expect(tool!.seo?.faq?.length).toBeGreaterThanOrEqual(3);
+    expect(tool!.seo?.title).toContain('模型能力测试');
+  });
+
+  it('页面文件存在：断点与 SPEC_PANEL 一致，选卡入口与投币按钮就位', () => {
     const page = readFileSync(new URL('../src/pages/tools/qinride.astro', import.meta.url), 'utf8');
     expect(page).toContain(`max-width: ${SPEC_PANEL.breakpoint}px`);
     expect(page).toContain('btn-coin');
+    expect(page).toContain('model-select');
+    expect(page).toContain('qr-card');
+    expect(page).toContain('spec-model');
   });
 
   it('全表 key 唯一', () => {
