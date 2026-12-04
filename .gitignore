@@ -5,3 +5,4 @@ dist/
 .legacy/
 .video_agent/
 .zcode/
+__pycache__/

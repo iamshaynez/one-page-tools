@@ -1,0 +1,312 @@
+---
+// 《百夫长》— 钛金属黑金卡 three.js 360° 展台。全幅展品，不走 ToolShell。
+import Base from '../../layouts/Base.astro';
+import ImmersiveSeo from '../../components/ImmersiveSeo.astro';
+import { byKey } from '../../data/tools';
+import { webAppLd, breadcrumbLd, faqLd } from '../../data/seo';
+import { SPEC_PANEL, STUDIO_ORDER, STUDIOS } from '../../scripts/centurion-core';
+
+const tool = byKey('centurion')!;
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const jsonLd = [
+  webAppLd(tool, canonical),
+  breadcrumbLd(tool, canonical, new URL('/', Astro.site).href),
+  faqLd(tool.seo?.faq),
+].filter(Boolean);
+---
+<Base
+  title={tool.seo?.title ?? `${tool.name} · 玩具展馆`}
+  description={tool.seo?.description ?? tool.desc}
+  keywords={tool.keywords}
+  jsonLd={jsonLd}
+>
+  <script is:inline>
+    // 黑卡只能在黑暗里端详
+    document.documentElement.dataset.theme = 'dark';
+  </script>
+
+  <main class="centurion" id="centurion">
+    <canvas id="stage" aria-label="百夫长黑金卡 — 可拖拽 360° 旋转的三维展台"></canvas>
+
+    <header class="ct-top">
+      <a class="ct-back" href="/" aria-label="返回玩具大厅">← <span>大厅</span></a>
+      <div class="ct-title" id="ct-title">
+        <span class="ct-no">展品 之 三十一</span>
+        <h1>百夫长</h1>
+        <span class="ct-en">T H E &nbsp; C E N T U R I O N</span>
+      </div>
+      <nav class="ct-actions" aria-label="展品操作">
+        <button class="ct-btn" id="btn-full" title="全屏">⛶</button>
+      </nav>
+    </header>
+
+    <aside class="ct-spec" id="ct-spec" aria-label="卡片规格">
+      <span class="ct-eyebrow">TITANIUM BLACK · 钛金属黑</span>
+      <dl>
+        <div><dt>尺寸</dt><dd>85.60 × 53.98 <small>mm</small></dd></div>
+        <div><dt>厚度</dt><dd>0.81 <small>mm</small></dd></div>
+        <div><dt>规格</dt><dd>ISO/IEC 7810 ID-1</dd></div>
+        <div><dt>表面</dt><dd>拉丝哑光 · 清漆</dd></div>
+        <div><dt>芯片</dt><dd>EMV · 鎏金触点</dd></div>
+        <div><dt>此刻</dt><dd id="spec-face">正面 · FRONT</dd></div>
+        <div><dt>方位</dt><dd id="spec-yaw">−19° / 8°</dd></div>
+      </dl>
+      <p class="ct-spec-note" id="ct-source">正面取自一张实拍照片：透视校正、裁齐四边，再用超分辨率放大 4 倍补细后逐像素贴在卡上；每一片叶子、每一道刻线的形状与位置都是原样，放大出的细节由模型推算。</p>
+    </aside>
+
+    <footer class="ct-bottom">
+      <div class="ct-studios" role="radiogroup" aria-label="影棚灯光">
+        {STUDIO_ORDER.map((k) => (
+          <button role="radio" aria-checked={k === 'noir' ? 'true' : 'false'} data-studio={k} title={STUDIOS[k].sub}>
+            {STUDIOS[k].label}
+          </button>
+        ))}
+      </div>
+      <div class="ct-controls" role="toolbar" aria-label="展品控制">
+        <button class="ct-btn" id="btn-flip" title="翻面（空格）">翻面</button>
+        <button class="ct-btn" id="btn-sweep" title="让光扫过卡面">光扫</button>
+        <button class="ct-btn" id="btn-auto" aria-pressed="true" title="闲置时缓缓自转">自转</button>
+        <button class="ct-btn" id="btn-reset" title="归位（双击画面 / R）">归位</button>
+        <button class="ct-btn" id="btn-shot" title="保存一张留影">留影</button>
+      </div>
+      <p class="ct-hint" id="ct-hint">拖动旋转 · 滚轮推近 · 空格翻面 · 双击归位</p>
+    </footer>
+
+    <div class="ct-veil" id="veil">
+      <span class="ct-veil-ring" aria-hidden="true"></span>
+      <p>正在打磨钛金属…</p>
+    </div>
+
+    <div class="ct-fatal" id="fatal" hidden>
+      <p>这张卡暂时无法呈现。</p>
+      <p class="muted small" id="fatal-msg"></p>
+      <a class="ct-btn" href="/">← 回到大厅</a>
+    </div>
+
+    <ImmersiveSeo toolKey="centurion" />
+  </main>
+</Base>
+
+<style is:global>
+  html, body { overflow: hidden; background: #050506 !important; }
+  .centurion {
+    --ct-ink: #e8e4da; --ct-muted: rgba(232, 228, 218, 0.52); --ct-faint: rgba(232, 228, 218, 0.28);
+    --ct-line: rgba(232, 228, 218, 0.14); --ct-gold: #c9a35a;
+    position: fixed; inset: 0; color: var(--ct-ink); font-family: var(--font-sans); background: #050506; isolation: isolate;
+  }
+  .centurion *, .centurion *::before, .centurion *::after { box-sizing: border-box; }
+  .centurion button { color: inherit; font-family: inherit; -webkit-tap-highlight-color: transparent; }
+  .centurion [hidden] { display: none !important; }
+  .centurion button:focus-visible, .centurion a:focus-visible { outline: 1px solid var(--ct-gold); outline-offset: 3px; }
+  #stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #stage:active { cursor: grabbing; }
+
+  .ct-top {
+    position: absolute; z-index: 10; top: 0; left: 0; right: 0; padding: 18px 22px; display: flex; align-items: flex-start; gap: 26px;
+    pointer-events: none; background: linear-gradient(to bottom, rgba(3, 3, 4, 0.72), transparent);
+  }
+  .ct-top > * { pointer-events: auto; }
+  .ct-back { color: var(--ct-muted); text-decoration: none; font-size: 0.9rem; padding: 6px 0; white-space: nowrap; transition: color 0.15s; }
+  .ct-back:hover { color: var(--ct-gold); }
+  .ct-title { opacity: 0; transform: translateY(-6px); transition: opacity 1.2s var(--ease), transform 1.2s var(--ease); }
+  .ct-title.shown { opacity: 1; transform: none; }
+  .ct-no { display: block; font-size: 0.68rem; letter-spacing: 0.32em; color: var(--ct-gold); margin-bottom: 6px; }
+  .ct-title h1 { font-family: var(--font-serif); font-weight: 600; font-size: clamp(1.7rem, 3vw, 2.3rem); letter-spacing: 0.3em; line-height: 1; color: #f4f0e6; }
+  .ct-en { display: block; margin-top: 8px; font: 0.62rem var(--font-mono); letter-spacing: 0.2em; color: var(--ct-muted); }
+  .ct-actions { margin-left: auto; display: flex; gap: 6px; }
+
+  .ct-btn {
+    border: 1px solid var(--ct-line); background: rgba(12, 12, 13, 0.62); padding: 8px 14px; font-size: 0.78rem; letter-spacing: 0.08em;
+    cursor: pointer; backdrop-filter: blur(10px); transition: border-color 0.15s, color 0.15s, background 0.15s;
+  }
+  .ct-btn:hover { border-color: rgba(201, 163, 90, 0.7); color: #fff3d6; background: rgba(24, 22, 18, 0.8); }
+  .ct-btn[aria-pressed="true"] { border-color: var(--ct-gold); color: var(--ct-gold); }
+  #btn-full { width: 36px; padding: 8px 0; text-align: center; }
+
+  .ct-spec {
+    position: absolute; z-index: 9; right: 26px; top: 50%; transform: translateY(-50%); width: 212px;
+    opacity: 0; transition: opacity 1.4s var(--ease) 0.6s; pointer-events: none;
+  }
+  .ct-spec.shown { opacity: 1; }
+  .ct-eyebrow { display: block; font: 0.6rem var(--font-mono); letter-spacing: 0.24em; color: var(--ct-gold); padding-bottom: 10px; border-bottom: 1px solid var(--ct-line); }
+  .ct-spec dl { margin: 0; }
+  .ct-spec dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--ct-line); }
+  .ct-spec dt { font-size: 0.7rem; letter-spacing: 0.2em; color: var(--ct-faint); }
+  .ct-spec dd { margin: 0; font: 0.74rem var(--font-mono); letter-spacing: 0.04em; color: var(--ct-ink); text-align: right; font-variant-numeric: tabular-nums; }
+  .ct-spec dd small { color: var(--ct-muted); font-size: 0.64rem; }
+  .ct-spec-note { margin: 14px 0 0; font-size: 0.7rem; line-height: 1.8; color: var(--ct-faint); }
+
+  .ct-bottom {
+    position: absolute; z-index: 10; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 36px 12px calc(18px + env(safe-area-inset-bottom)); pointer-events: none;
+    background: linear-gradient(to top, rgba(3, 3, 4, 0.8), transparent);
+  }
+  .ct-bottom > * { pointer-events: auto; }
+  .ct-studios { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--ct-line); background: rgba(12, 12, 13, 0.62); backdrop-filter: blur(10px); }
+  .ct-studios button { border: 0; background: transparent; color: var(--ct-muted); font-size: 0.74rem; letter-spacing: 0.16em; padding: 6px 14px; cursor: pointer; transition: color 0.15s, background 0.15s; }
+  .ct-studios button:hover { color: var(--ct-ink); }
+  .ct-studios button[aria-checked="true"] { background: rgba(201, 163, 90, 0.16); color: var(--ct-gold); }
+  .ct-controls { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .ct-hint { margin: 0; font-size: 0.68rem; letter-spacing: 0.22em; color: var(--ct-faint); transition: opacity 0.6s; }
+  .ct-hint.gone { opacity: 0; }
+
+  .ct-veil {
+    position: absolute; z-index: 40; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+    background: #050506; transition: opacity 1.4s var(--ease);
+  }
+  .ct-veil.lit { opacity: 0; pointer-events: none; }
+  .ct-veil-ring { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(201, 163, 90, 0.25); border-top-color: var(--ct-gold); animation: ct-spin 1.1s linear infinite; }
+  .ct-veil p { margin: 0; font-size: 0.8rem; letter-spacing: 0.4em; color: var(--ct-muted); }
+  @keyframes ct-spin { to { transform: rotate(360deg); } }
+
+  .ct-fatal {
+    position: absolute; z-index: 60; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background: #050506; text-align: center; padding: 24px;
+  }
+  .ct-fatal p { margin: 0; font-family: var(--font-serif); }
+  .ct-fatal .ct-btn { text-decoration: none; margin-top: 8px; }
+
+  /* 纯 CSS 不做插值：这个断点与 centurion-core 的 SPEC_PANEL.breakpoint 必须一致（有测试盯着） */
+  @media (max-width: 960px) { .ct-spec { display: none; } }
+  @media (max-width: 600px) {
+    .ct-top { padding: 12px 12px; gap: 14px; }
+    .ct-back span { display: none; }
+    .ct-title h1 { font-size: 1.35rem; letter-spacing: 0.22em; }
+    .ct-en { display: none; }
+    .ct-no { font-size: 0.6rem; margin-bottom: 4px; }
+    .ct-btn { padding: 7px 10px; font-size: 0.72rem; }
+    .ct-hint { font-size: 0.62rem; letter-spacing: 0.12em; }
+    /* 让出左下角「关于」浮钮的位置 */
+    .ct-bottom { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
+  }
+  @media (prefers-reduced-motion: reduce) { .ct-veil-ring { animation: none; } }
+</style>
+
+<script>
+  import type { SceneHandle, SceneTick } from '../../scripts/centurion-scene';
+  import { SPEC_PANEL } from '../../scripts/centurion-core';
+  import { download, toast } from '../../scripts/ui';
+
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const canvas = $('stage') as HTMLCanvasElement;
+  const veil = $('veil');
+  const fatal = $('fatal');
+  const fatalMsg = $('fatal-msg');
+  const specFace = $('spec-face');
+  const specYaw = $('spec-yaw');
+  const hint = $('ct-hint');
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const listeners = new AbortController();
+
+  function die(msg: string) {
+    fatal.hidden = false;
+    fatalMsg.textContent = msg;
+    document.title = `✗ ${msg || '未知错误'} · 百夫长`;
+    veil.classList.add('lit');
+  }
+
+  function webgl2OK(): boolean {
+    try { return !!canvas.getContext('webgl2'); } catch { return false; }
+  }
+
+  const deg = (r: number) => `${Math.round((r * 180) / Math.PI)}°`;
+  let lastSpec = 0;
+  function onTick(s: SceneTick) {
+    const now = performance.now();
+    if (now - lastSpec < 120) return;
+    lastSpec = now;
+    specFace.textContent = s.front ? '正面 · FRONT' : '背面 · BACK';
+    specYaw.textContent = `${deg(s.yaw)} / ${deg(s.pitch)}`;
+    if (s.dragging) hint.classList.add('gone');
+  }
+
+  let scene: SceneHandle | null = null;
+
+  function bind(id: string, fn: () => void) {
+    $(id).addEventListener('click', fn, { signal: listeners.signal });
+  }
+
+  bind('btn-flip', () => scene?.flip());
+  bind('btn-sweep', () => scene?.sweep());
+  bind('btn-reset', () => scene?.reset());
+  bind('btn-auto', () => {
+    const btn = $('btn-auto');
+    const on = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', String(on));
+    scene?.setAuto(on);
+  });
+  bind('btn-shot', async () => {
+    const blob = await scene?.snapshot();
+    if (blob) { download('百夫长-黑金卡.png', blob, 'image/png'); toast('这一刻的百夫长，已经收进留影。'); }
+    else toast('浏览器未能保存这张留影。', 2600);
+  });
+  bind('btn-full', async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch { toast('这个浏览器暂不支持全屏。', 2600); }
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-studio]').forEach((btn) => btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-studio]').forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
+    scene?.setStudio(btn.dataset.studio ?? 'noir');
+  }, { signal: listeners.signal }));
+
+  document.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable)) return;
+    if (!scene) return;
+    const step = 0.22;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); scene.nudge(-step, 0); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); scene.nudge(step, 0); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); scene.nudge(0, -step); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); scene.nudge(0, step); }
+    else if (e.code === 'Space') { e.preventDefault(); scene.flip(); }
+    else if (e.key === 'r' || e.key === 'R') scene.reset();
+    else if (e.key === 's' || e.key === 'S') scene.sweep();
+    else if (e.key === '1' || e.key === '2' || e.key === '3') {
+      const key = ['noir', 'gilt', 'moon'][Number(e.key) - 1];
+      document.querySelector<HTMLButtonElement>(`[data-studio="${key}"]`)?.click();
+    }
+  }, { signal: listeners.signal });
+
+  if (coarse) hint.textContent = '单指旋转 · 双指推近 · 轻点翻面按钮';
+  setTimeout(() => hint.classList.add('gone'), 14000);
+
+  if (!webgl2OK()) {
+    die('此浏览器不支持 WebGL2，无法呈现这张卡。');
+  } else {
+    // three.js 按需加载：模块加载失败也要落到兜底，而不是让幕布一直挂着
+    import('../../scripts/centurion-scene')
+      .then(({ createCenturionScene }) => createCenturionScene(canvas, {
+        onTick,
+        // 规格面板可见时（断点与样式里一致）连留白占去右侧 inset px，取景要让开
+        rightInset: () => (matchMedia(`(min-width: ${SPEC_PANEL.breakpoint + 1}px)`).matches ? SPEC_PANEL.inset : 0),
+      }))
+      .then((handle) => {
+        scene = handle;
+        // 场景已画好首帧：下一拍揭幕
+        setTimeout(() => {
+          veil.classList.add('lit');
+          setTimeout(() => veil.remove(), 1700);
+          $('ct-title').classList.add('shown');
+          $('ct-spec').classList.add('shown');
+        }, 60);
+        if (new URLSearchParams(location.search).has('test')) {
+          Object.assign(window, { __centurion: {
+            stats: () => handle.stats(), setView: (y: number, p: number) => handle.setView(y, p),
+            nudge: (y: number, p: number) => handle.nudge(y, p), snapshot: () => handle.snapshot(),
+            flip: () => handle.flip(), studio: (k: string) => handle.setStudio(k), reset: () => handle.reset(),
+            dataUrl: () => handle.dataUrl(), sweepAt: (t: number) => handle.sweepAt(t), tune: (p: object) => handle.tune(p as Parameters<typeof handle.tune>[0]), texture: (f: 'front' | 'back' | 'chip', l?: string) => handle.debugTexture(f, l as keyof import('../../scripts/centurion-art').TextureSet),
+          } });
+        }
+      })
+      .catch((err: unknown) => {
+        const stack = err instanceof Error ? `${err.name}: ${err.message} @ ${(err.stack || '').split('\n')[1]?.trim()}` : String(err);
+        die(stack);
+      });
+  }
+
+  // 致命错误兜底（也便于无头测试发现运行时异常）
+  addEventListener('error', (e) => { if (fatal.hidden) die(e.message || '未知的阴影'); }, { signal: listeners.signal });
+  document.addEventListener('astro:before-swap', () => { listeners.abort(); scene?.dispose(); }, { once: true });
+</script>
