@@ -51,7 +51,7 @@ const jsonLd = [
         <div><dt>此刻</dt><dd id="spec-face">正面 · FRONT</dd></div>
         <div><dt>方位</dt><dd id="spec-yaw">−19° / 8°</dd></div>
       </dl>
-      <p class="ct-spec-note" id="ct-source">正面取自一张实拍照片：透视校正、裁齐四边，再用超分辨率放大 4 倍补细后逐像素贴在卡上；每一片叶子、每一道刻线的形状与位置都是原样，放大出的细节由模型推算。</p>
+      <p class="ct-spec-note" id="ct-source">正面取自一张实拍照片：透视校正、裁齐四边，再用超分辨率放大 4 倍补细后逐像素贴在卡上；每一片叶子的形状与位置都是原样，放大出的细节由模型推算。芯片例外：它是按照片逐条量出的真几何，刻线、触点与三个凸点都是立体的。</p>
     </aside>
 
     <footer class="ct-bottom">
@@ -293,10 +293,10 @@ const jsonLd = [
         }, 60);
         if (new URLSearchParams(location.search).has('test')) {
           Object.assign(window, { __centurion: {
-            stats: () => handle.stats(), setView: (y: number, p: number) => handle.setView(y, p),
+            stats: () => handle.stats(), setView: (y: number, p: number, z?: number) => handle.setView(y, p, z),
             nudge: (y: number, p: number) => handle.nudge(y, p), snapshot: () => handle.snapshot(),
             flip: () => handle.flip(), studio: (k: string) => handle.setStudio(k), reset: () => handle.reset(),
-            dataUrl: () => handle.dataUrl(), sweepAt: (t: number) => handle.sweepAt(t), tune: (p: object) => handle.tune(p as Parameters<typeof handle.tune>[0]), texture: (f: 'front' | 'back' | 'chip', l?: string) => handle.debugTexture(f, l as keyof import('../../scripts/centurion-art').TextureSet),
+            dataUrl: () => handle.dataUrl(), sweepAt: (t: number) => handle.sweepAt(t), tune: (p: object) => handle.tune(p as Parameters<typeof handle.tune>[0]), texture: (f: 'front' | 'back', l?: string) => handle.debugTexture(f, l as keyof import('../../scripts/centurion-art').TextureSet),
           } });
         }
       })

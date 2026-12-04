@@ -1,9 +1,11 @@
 /**
  * 《百夫长》场景 — 一张钛金属黑卡悬浮在暗色影棚里，可 360° 端详。
  *
- * 几何：自定义倒角扫掠（圆角矩形轮廓 × 四分之一圆倒角剖面），解析法线，边缘高光不断续
+ * 几何：自定义倒角扫掠（圆角矩形轮廓 × 四分之一椭圆倒角剖面），解析法线，边缘高光不断续；
+ *       芯片是量自实拍贴图的真几何——圆角底板，顶面上刻线围出的金属块与三个凸点各自挤出、倒角
  * 材质：albedo / 法线 / 粗糙度 / 金属度 / 介质反射五图，MeshPhysical「黑漆面」（介质底材 + 清漆层）+ 各向异性
- * 灯光：PMREM 程序影棚（条灯 / 地面反光板 / 轮廓灯）+ 光扫面光 + 轮廓聚光 + 地板光池与镜面倒影
+ * 灯光：PMREM 程序影棚（条灯 / 地面反光板 / 轮廓灯）+ 光扫面光 + 轮廓聚光 + 地板光池与镜面倒影；
+ *       芯片另有一张带补光的环境贴图（CHIP_LIGHT），卡身不受影响
  * 后期：MSAA → Bloom → ACES → 调色（S 曲线、冷暖分离）/ 颗粒 / 暗角 / 轻微色散
  * 交互：拖拽 360°（惯性）、滚轮 / 双指推拉、闲置自转、光扫、翻面、留影
  */
@@ -14,13 +16,13 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  AUTO_SPEED, CARD, CHIP, STUDIOS, TEXTURE_BASE_W, cardCssWidth, chipFootprint, clampPitch, damp, dampAngle, fitDistance,
-  pickTextureTier, sweepPath, wrapAngle, YAW_RATE, type Studio,
+  AUTO_SPEED, CARD, CHIP, CHIP_LIGHT, STUDIOS, TEXTURE_BASE_W, cardCssWidth, chipFootprint, clampPitch, damp, dampAngle, fitDistance,
+  pickTextureTier, mulberry32, sweepPath, wrapAngle, YAW_RATE, type Panel, type Studio,
 } from './centurion-core';
-import {
-  loadCardFonts, paintBack, paintChip, paintChipFromPhoto, paintFront, paintFrontFromPhoto, type TextureSet,
-} from './centurion-art';
+import { loadCardFonts, paintBack, paintFront, paintFrontFromPhoto, type TextureSet } from './centurion-art';
+import { CHIP_DOTS, CHIP_PADS } from './centurion-chip-pads';
 import frontPhoto4x from '../assets/centurion-front-4x.webp';
 import frontPhoto2x from '../assets/centurion-front-2x.webp';
 import frontPhoto1x from '../assets/centurion-front-1x.webp';
@@ -46,16 +48,19 @@ export interface SceneHandle {
   sweepAt(t: number): void;
   setAuto(on: boolean): void;
   reset(): void;
-  setView(yaw: number, pitch: number): void;
+  /** 调试用：立刻摆到给定方位与俯仰；给了 zoom 就连缩放一起定下（省去等阻尼） */
+  setView(yaw: number, pitch: number, zoom?: number): void;
   /** 相对转动（键盘用） */
   nudge(dYaw: number, dPitch: number): void;
   snapshot(): Promise<Blob | null>;
   /** 仅诊断：读回当前帧 */
   dataUrl(): string;
   /** 仅诊断：导出程序化贴图 */
-  debugTexture(face: 'front' | 'back' | 'chip', layer?: keyof TextureSet): string;
+  debugTexture(face: 'front' | 'back', layer?: keyof TextureSet): string;
   /** 仅诊断：实时调卡面材质（mirror=true 时变成纯镜子，直接看它照见的环境） */
-  tune(p: { mirror?: boolean; ior?: number; clearcoat?: number; clearcoatRoughness?: number; anisotropy?: number; roughness?: number; envMapIntensity?: number }): void;
+  tune(p: { mirror?: boolean; ior?: number; clearcoat?: number; clearcoatRoughness?: number; anisotropy?: number; roughness?: number; envMapIntensity?: number;
+    /** 芯片：换一套补光重烘环境贴图 / 改触点与倒角的粗糙度 / 改倒角映环境的倍率 */
+    chipLight?: Panel[]; chipPadRough?: number; chipRimRough?: number; chipRimGain?: number }): void;
   stats(): Record<string, unknown>;
   dispose(): void;
 }
@@ -66,10 +71,14 @@ const FOV = 26;
 const INTRO_YAW = -0.34, INTRO_PITCH = 0.14;
 const PRINT_GLOW = 0.75;         // 印刷图案的自发光：画面亮度主要靠它，灯只负责反光，黑才黑得下去
 
+/** 倒角剖面：w 水平宽度（盖面的内缩量），v 竖直高度——四分之一椭圆 */
+interface Bevel { w: number; v: number; segs: number }
+const round = (size: number, segs: number): Bevel => ({ w: size, v: size, segs });
+
 // ---------------------------------------------------------------------------
-// 几何：圆角倒角板（卡体 / 芯片共用）。分组 0 正面 · 1 背面 · 2 侧壁与倒角
+// 几何：圆角倒角板（卡体 / 芯片底板共用）。分组 0 正面 · 1 背面 · 2 侧壁与倒角
 // ---------------------------------------------------------------------------
-function roundedPlate(w: number, h: number, t: number, r: number, bevel: number, cornerSegs = 16, bevelSegs = 6): THREE.BufferGeometry {
+function roundedPlate(w: number, h: number, t: number, r: number, front: Bevel, back: Bevel, cornerSegs = 16): THREE.BufferGeometry {
   const outline: THREE.Vector2[] = [], normal: THREE.Vector2[] = [];
   const corners: Array<[number, number, number]> = [[w / 2 - r, -h / 2 + r, -Math.PI / 2], [w / 2 - r, h / 2 - r, 0], [-w / 2 + r, h / 2 - r, Math.PI / 2], [-w / 2 + r, -h / 2 + r, Math.PI]];
   for (const [cx, cy, a0] of corners) {
@@ -79,11 +88,15 @@ function roundedPlate(w: number, h: number, t: number, r: number, bevel: number,
       normal.push(new THREE.Vector2(Math.cos(a), Math.sin(a)));
     }
   }
-  // 剖面：正面倒角（盖沿 → 直壁）→ 背面倒角（直壁 → 盖沿）
-  const D = t - 2 * bevel;
+  // 剖面：正面倒角（盖沿 → 直壁）→ 背面倒角（直壁 → 盖沿）。法线取椭圆的外法线：正弦、余弦按两轴长度加权
+  const D = t - front.v - back.v;
   const prof: Array<{ inset: number; z: number; out: number; up: number }> = [];
-  for (let i = 0; i <= bevelSegs; i++) { const a = (i / bevelSegs) * (Math.PI / 2); prof.push({ inset: bevel * (1 - Math.sin(a)), z: D / 2 + bevel * Math.cos(a), out: Math.sin(a), up: Math.cos(a) }); }
-  for (let i = bevelSegs; i >= 0; i--) { const a = (i / bevelSegs) * (Math.PI / 2); prof.push({ inset: bevel * (1 - Math.sin(a)), z: -D / 2 - bevel * Math.cos(a), out: Math.sin(a), up: -Math.cos(a) }); }
+  const step = (b: Bevel, i: number, z0: number, up: number) => {
+    const sn = Math.sin((i / b.segs) * (Math.PI / 2)), cs = Math.cos((i / b.segs) * (Math.PI / 2)), n = Math.hypot(b.v * sn, b.w * cs);
+    prof.push({ inset: b.w * (1 - sn), z: z0 + up * b.v * cs, out: (b.v * sn) / n, up: (up * b.w * cs) / n });
+  };
+  for (let i = 0; i <= front.segs; i++) step(front, i, D / 2, 1);
+  for (let i = back.segs; i >= 0; i--) step(back, i, -D / 2, -1);
 
   const pos: number[] = [], nor: number[] = [], uv: number[] = [];
   const tri = (a: number[], b: number[], c: number[], n: number[], uva: number[], uvb: number[], uvc: number[]) => {
@@ -95,7 +108,7 @@ function roundedPlate(w: number, h: number, t: number, r: number, bevel: number,
   };
 
   // 正面盖：内缩轮廓三角化
-  const inner = outline.map((p, i) => p.clone().addScaledVector(normal[i], -bevel));
+  const inner = outline.map((p, i) => p.clone().addScaledVector(normal[i], -front.w));
   const faces = THREE.ShapeUtils.triangulateShape(inner, []);
   const nFront = faces.length;
   const capUv = (x: number, y: number, front: boolean): [number, number] => front ? [x / w + 0.5, y / h + 0.5] : [0.5 - x / w, y / h + 0.5];
@@ -164,7 +177,7 @@ function physical(params: THREE.MeshPhysicalMaterialParameters, reflect: boolean
 }
 
 interface Textures {
-  front: Record<keyof TextureSet, THREE.Texture>; back: Record<keyof TextureSet, THREE.Texture>; chip: Record<keyof TextureSet, THREE.Texture>;
+  front: Record<keyof TextureSet, THREE.Texture>; back: Record<keyof TextureSet, THREE.Texture>;
   frontNormal: number;   // 法线强度：原图派生的浮雕更细，用得比程序化卡面低
   fromPhoto: boolean;    // 正面是否来自实拍原图
 }
@@ -190,7 +203,91 @@ function loadPhoto(mod: string | { src: string }): Promise<HTMLImageElement | nu
   });
 }
 
-function buildCard(tex: Textures, reflect: boolean): THREE.Group {
+// ---------------------------------------------------------------------------
+// 芯片：圆角底板，顶面上是刻线围出的金属块和三个凸点。轮廓与分区量自实拍贴图
+// （centurion-chip-pads.ts：毫米，原点在底板中心，x 向右、y 向上）
+// ---------------------------------------------------------------------------
+const GOLD = new THREE.Color().setRGB(1, 0.78, 0.4);           // 金的反射率（线性，按实测值略调）：金的颜色来自它反射的光，不是颜料
+// 槽底：刻线里那层金又糙又暗。槽只有 0.12 mm 宽，阴影贴图分不出这么细的自阴影，暗下去得靠材料
+const GROOVE = new THREE.Color().setRGB(0.5, 0.33, 0.14);
+
+/** 一块凸起的剖面：直壁高 wall；壁脚与顶沿各接一道斜面（宽 edge、高 rise，四分之一椭圆）。base 指明多边形给的是哪一圈的轮廓 */
+interface Raised { wall: number; rise: number; edge: number; base: 'cap' | 'wall' }
+// 凸起的金属块：多边形是顶面。顶沿的小斜面伸进刻线里，刻线就是冲压出来的浅槽——受光一侧的坡面亮，背光一侧暗
+const PAD: Raised = { wall: 0.02, rise: 0.014, edge: 0.03, base: 'cap' };
+// 凸点：多边形是直壁（量出来的鼓包外沿），顶面缩成一小块，四周全是矮而缓的斜面——整个就是个扁鼓包
+const DOT: Raised = { wall: 0.004, rise: 0.013, edge: 0.14, base: 'wall' };
+// 各块顶面的法线各歪一点（弧度）：冲压出来的金属面没有哪两块是严格共面的，映出的光才会一块一个色
+const PAD_TILT = 0.03;
+const RIM_GAIN = 2;                                                     // 倒角映环境的倍率
+
+function shapeOf(flat: ReadonlyArray<number>): THREE.Shape {
+  const s = new THREE.Shape();
+  s.moveTo(flat[0], flat[1]);
+  for (let i = 2; i < flat.length; i += 2) s.lineTo(flat[i], flat[i + 1]);
+  s.closePath();
+  return s;
+}
+
+/** 按多边形挤出一块凸起：底面落在 z = 0，总高 wall + 2·rise。斜面上相邻面夹角不超过 30° 的法线抹匀，更陡的棱保持锐利。
+ * top 给出顶面的法线方向（null 表示不抹平）——抹匀会把斜面的斜法线带到顶面外沿，顶面被三角化成一扇扇三角形，
+ * 斜法线插值出来就是一道道折痕，金属一反光就看得见，所以顶面的法线一律写成给定方向 */
+function raised(flat: ReadonlyArray<number>, spec: Raised, segs: number, top: readonly [number, number] | null): THREE.BufferGeometry {
+  const raw = new THREE.ExtrudeGeometry(shapeOf(flat), {
+    depth: spec.wall, bevelEnabled: true, bevelThickness: spec.rise, bevelSize: spec.edge,
+    bevelOffset: spec.base === 'wall' ? -spec.edge : 0,      // 以直壁为轮廓时，斜面向内收；以顶面为轮廓时，斜面向外伸
+    bevelSegments: segs, curveSegments: 1,
+  });
+  raw.translate(0, 0, spec.rise);
+  const g = toCreasedNormals(raw, Math.PI / 6);
+  raw.dispose();
+  if (top) {
+    const len = Math.hypot(top[0], top[1], 1);
+    const pos = g.attributes.position, nor = g.attributes.normal, z = spec.wall + 2 * spec.rise - 1e-5;
+    for (let i = 0; i < pos.count; i++) if (pos.getZ(i) > z) nor.setXYZ(i, top[0] / len, top[1] / len, 1 / len);
+  }
+  return g;
+}
+
+/** 同一种材料的几块合成一个网格 */
+function fused(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const g = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  if (!g) throw new Error('芯片几何合并失败');
+  return g;
+}
+
+/** 芯片各面的材料（记录下来，换影棚时给它们换上芯片专用的环境贴图） */
+interface ChipMaterials { pad: THREE.MeshPhysicalMaterial; rim: THREE.MeshPhysicalMaterial; groove: THREE.MeshPhysicalMaterial }
+function buildChip(reflect: boolean): { group: THREE.Group; mats: ChipMaterials } {
+  const fp = chipFootprint();
+  // 触点：缎面的金。倒角、斜面与侧壁：抛光的金（留一点糙，亮边才不闪成虚线）。槽底：又糙又暗的金——槽只有 0.12 mm 宽，阴影贴图分不出这么细的自阴影，暗下去得靠材料
+  const pad = physical({ color: GOLD, metalness: 1, roughness: 0.3, envMapIntensity: 1 }, reflect, 0.75);
+  // 倒角映环境时按倍率加亮：照片里那圈亮边几乎过曝，触点却只是沉金——实拍时亮边照见的是低处的大光源，影棚里没有，按倍数补。
+  // 倒角比触点糙一些：再抛光，条灯映在不到一像素宽的倒角上就闪成虚线
+  const rim = physical({ color: GOLD, metalness: 1, roughness: 0.36, envMapIntensity: RIM_GAIN }, reflect, 0.75);
+  const groove = physical({ color: GROOVE, metalness: 1, roughness: 0.5, envMapIntensity: 1 }, reflect, 0.75);
+  // 底板：顶面是槽底；侧壁连那圈宽倒角（照片里的亮边）是抛光的金。背面那点倒角埋在卡里，看不见
+  const plate = new THREE.Mesh(
+    roundedPlate(fp.w, fp.h, CHIP.t, fp.r, { w: CHIP.bevel, v: CHIP.bevelRise, segs: 5 }, round(0.02, 1), 10),
+    [groove, groove, rim],
+  );
+  plate.castShadow = true;
+  const top = CHIP.t / 2 - 0.002;                 // 略微沉进顶面，免得共面闪烁
+  const tilt = mulberry32(11);                    // 固定种子：每次打开，各块的歪法都一样
+  const padTop = (): [number, number] => [(tilt() * 2 - 1) * PAD_TILT, (tilt() * 2 - 1) * PAD_TILT];
+  const pads = new THREE.Mesh(fused(CHIP_PADS.map((p) => raised(p, PAD, 4, padTop()))), pad);
+  pads.position.z = top;
+  // 凸点不指定顶面法线：它们几乎全是斜面，法线抹匀了略呈拱形，才像个鼓包
+  const dots = new THREE.Mesh(fused(CHIP_DOTS.map((d) => raised(d, DOT, 4, null))), rim);
+  dots.position.z = top + PAD.wall + 2 * PAD.rise - 0.002;
+  const g = new THREE.Group();
+  g.add(plate, pads, dots);
+  g.name = 'chip';
+  return { group: g, mats: { pad, rim, groove } };
+}
+
+function buildCard(tex: Textures, reflect: boolean, chipMats: ChipMaterials[]): THREE.Group {
   const face = (t: Record<keyof TextureSet, THREE.Texture>, clearcoat: number, normalScale: number) => physical({
     map: t.albedo, normalMap: t.normal, normalScale: new THREE.Vector2(normalScale, normalScale),
     roughnessMap: t.rough, roughness: 1, metalnessMap: t.metal, metalness: 1,
@@ -205,25 +302,20 @@ function buildCard(tex: Textures, reflect: boolean): THREE.Group {
   // 侧壁与倒角：拉丝的钛本色，靠轮廓光亮出一条细线，卡才有厚度
   const edge = physical({ color: 0x9a9691, metalness: 1, roughness: 0.32, clearcoat: 0.3, clearcoatRoughness: 0.15, anisotropy: 0.6, envMapIntensity: 1 }, reflect, 0.75);
   const body = new THREE.Mesh(
-    roundedPlate(CARD.w, CARD.h, CARD.t, CARD.r, CARD.bevel),
+    roundedPlate(CARD.w, CARD.h, CARD.t, CARD.r, round(CARD.bevel, 6), round(CARD.bevel, 6)),
     [face(tex.front, 1, tex.frontNormal), face(tex.back, 1, 0.6), edge],
   );
   body.castShadow = true;
   body.scale.setScalar(0.1);
   body.name = 'body';
 
-  const chipEdge = physical({ color: 0xb8944e, metalness: 1, roughness: 0.3, envMapIntensity: 1.1 }, reflect, 0.75);
-  const chip = new THREE.Mesh(
-    roundedPlate(chipFootprint().w, chipFootprint().h, CHIP.t, CHIP.r + CHIP.pad, CHIP.bevel, 8, 3),
-    [physical({ map: tex.chip.albedo, normalMap: tex.chip.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughnessMap: tex.chip.rough, roughness: 1, metalness: 1, envMapIntensity: 1.15 }, reflect, 0.75), chipEdge, chipEdge],
-  );
-  chip.castShadow = true;
-  chip.scale.setScalar(0.1);
-  chip.position.set(chipFootprint().cx * 0.1, chipFootprint().cy * 0.1, (CARD.t / 2 + CHIP.t / 2 - 0.06) * 0.1);
-  chip.name = 'chip';
+  const chip = buildChip(reflect);
+  chipMats.push(chip.mats);
+  chip.group.scale.setScalar(0.1);
+  chip.group.position.set(chipFootprint().cx * 0.1, chipFootprint().cy * 0.1, (CARD.t / 2 + CHIP.t / 2 - 0.06) * 0.1);
 
   const g = new THREE.Group();
-  g.add(body, chip);
+  g.add(body, chip.group);
   return g;
 }
 
@@ -248,7 +340,12 @@ const SKY_FRAG = `uniform vec3 uBottom; uniform vec3 uHorizon; uniform vec3 uTop
 const BACKDROP_FRAG = `uniform vec3 uBottom; uniform vec3 uHorizon; uniform vec3 uTop; varying vec3 vDir;
   void main(){ float h = normalize(vDir).y; gl_FragColor = vec4(mix(uHorizon, uTop, smoothstep(0.04, 0.7, h)), 1.0); }`;
 
-function buildEnvironment(renderer: THREE.WebGLRenderer, studio: Studio): THREE.Texture {
+/** 补光面板的画法：叠画（相加、不测深度）。影棚自己的面板照旧是不透明的 */
+const ADDITIVE = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false } as const;
+
+/** extra：只给某些材料用的补光面板（见 CHIP_LIGHT）——同一间影棚，另外烘一张带补光的环境贴图。返回渲染目标，用完整个释放。
+ * 补光面板叠画：几块柔光箱可以互相重叠，光相加而不会谁挡住谁 */
+function buildEnvironment(renderer: THREE.WebGLRenderer, studio: Studio, extra: readonly Panel[] = []): THREE.WebGLRenderTarget {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const scene = new THREE.Scene();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), new THREE.ShaderMaterial({
@@ -258,22 +355,24 @@ function buildEnvironment(renderer: THREE.WebGLRenderer, studio: Studio): THREE.
   scene.add(sky);
   const sphereGeo = sky.geometry;
   const planeGeo = new THREE.PlaneGeometry(1, 1);
-  for (const p of studio.panels) {
+  const count = studio.panels.length;
+  [...studio.panels, ...extra].forEach((p, i) => {
     const mesh = new THREE.Mesh(planeGeo, new THREE.ShaderMaterial({
       vertexShader: PANEL_VERT, fragmentShader: PANEL_FRAG,
       uniforms: { uColor: { value: new THREE.Color(...p.color) }, uPower: { value: p.power }, uSoft: { value: p.soft ?? 0 } },
+      ...(i < count ? {} : ADDITIVE),
     }));
     mesh.position.set(...p.pos);
     mesh.scale.set(p.size[0], p.size[1], 1);
     mesh.lookAt(0, 0, 0);
     mesh.rotateZ(p.roll ?? 0);
     scene.add(mesh);
-  }
+  });
   const rt = pmrem.fromScene(scene, 0, 0.1, 100);
   sphereGeo.dispose(); planeGeo.dispose();
   scene.traverse(o => { if (o instanceof THREE.Mesh) o.material.dispose(); });
   pmrem.dispose();
-  return rt.texture;
+  return rt;
 }
 
 // ---------------------------------------------------------------------------
@@ -382,10 +481,10 @@ export async function createCenturionScene(canvas: HTMLCanvasElement, opts: Scen
   const aniso = renderer.capabilities.getMaxAnisotropy();
   // 正面优先用实拍校正图（逐像素）；载入失败才回退到程序化卡面
   const sets = photo
-    ? { front: paintFrontFromPhoto(photo, { normalWidth: TEXTURE_BASE_W * 2 }), back: paintBack(pxPerMm), chip: paintChipFromPhoto(photo) }
-    : { front: paintFront(pxPerMm), back: paintBack(pxPerMm), chip: paintChip(pxPerMm * 2.6) };
+    ? { front: paintFrontFromPhoto(photo, { normalWidth: TEXTURE_BASE_W * 2 }), back: paintBack(pxPerMm) }
+    : { front: paintFront(pxPerMm), back: paintBack(pxPerMm) };
   const tex: Textures = {
-    front: textureSet(sets.front, aniso), back: textureSet(sets.back, aniso), chip: textureSet(sets.chip, aniso),
+    front: textureSet(sets.front, aniso), back: textureSet(sets.back, aniso),
     frontNormal: photo ? 0.55 : 0.6, fromPhoto: !!photo,
   };
 
@@ -447,13 +546,16 @@ export async function createCenturionScene(canvas: HTMLCanvasElement, opts: Scen
 
   // 卡体 + 反射克隆
   const pivot = new THREE.Group();
-  const card = buildCard(tex, false);
+  // 本体与倒影里芯片的材料：它们不用影棚的环境贴图，换影棚时要单独换（见 setStudio）
+  const chipMats: ChipMaterials[] = [], mirrorChipMats: ChipMaterials[] = [];
+  const card = buildCard(tex, false, chipMats);
   pivot.add(card);
   scene.add(pivot);
   // 卡面材质（正面、背面各一）：调试调参用
   const faceMats: THREE.MeshPhysicalMaterial[] = [];
   card.traverse(o => { if (o instanceof THREE.Mesh && Array.isArray(o.material)) for (const m of o.material) if ((m as THREE.MeshPhysicalMaterial).specularColorMap) faceMats.push(m as THREE.MeshPhysicalMaterial); });
   let mirrored = false;
+  let chipLight: readonly Panel[] = CHIP_LIGHT;
   function tune(p: Parameters<SceneHandle['tune']>[0]) {
     if (p.mirror !== undefined && p.mirror !== mirrored) {
       mirrored = p.mirror;
@@ -475,8 +577,16 @@ export async function createCenturionScene(canvas: HTMLCanvasElement, opts: Scen
       if (p.roughness !== undefined) { m.roughnessMap = null; m.roughness = p.roughness; }
       if (p.envMapIntensity !== undefined) m.envMapIntensity = p.envMapIntensity;
     }
+    // 芯片：换一套补光重烘，或只改粗糙度
+    const allChip = [...chipMats, ...mirrorChipMats];
+    if (p.chipLight) { chipLight = p.chipLight; for (const rt of chipEnvs.values()) rt.dispose(); chipEnvs.clear(); bindChipEnv(); }
+    for (const set of allChip) {
+      if (p.chipPadRough !== undefined) set.pad.roughness = p.chipPadRough;
+      if (p.chipRimRough !== undefined) set.rim.roughness = p.chipRimRough;
+      if (p.chipRimGain !== undefined) set.rim.envMapIntensity = p.chipRimGain;
+    }
   }
-  const mirror = buildCard(tex, true);
+  const mirror = buildCard(tex, true, mirrorChipMats);
   mirror.matrixAutoUpdate = false;
   mirror.traverse(o => { o.castShadow = false; o.receiveShadow = false; o.renderOrder = 4; });   // 倒影画在地板、光池、投影之后
   scene.add(mirror);
@@ -508,16 +618,27 @@ export async function createCenturionScene(canvas: HTMLCanvasElement, opts: Scen
   scene.add(shadowLight, shadowLight.target);
 
   // 影棚切换
-  const envs = new Map<string, THREE.Texture>();
+  const envs = new Map<string, THREE.WebGLRenderTarget>();
+  const chipEnvs = new Map<string, THREE.WebGLRenderTarget>();
   const skyU = skyMat.uniforms;
   let studio: Studio = STUDIOS.noir;
   let sweepT = 1, sweepK = 0, sweepStart = 0;
+  // 芯片用自己的环境贴图：同一间影棚，再加上补光（CHIP_LIGHT）。金属只认反射——影棚四壁是黑的，
+  // 正对镜头的金面照见的就是镜头身后的那片黑；补光只烘进这张贴图，卡身不受影响
+  function bindChipEnv() {
+    if (!chipEnvs.has(studio.key)) chipEnvs.set(studio.key, buildEnvironment(renderer, studio, chipLight));
+    const env = chipEnvs.get(studio.key)!.texture;
+    for (const set of [...chipMats, ...mirrorChipMats]) {
+      for (const m of Object.values(set)) { m.envMap = env; m.needsUpdate = true; }
+    }
+  }
   function setStudio(id: string) {
     const next = STUDIOS[id] ?? STUDIOS.noir;
     studio = next;
     if (!envs.has(next.key)) envs.set(next.key, buildEnvironment(renderer, next));
-    scene.environment = envs.get(next.key)!;
+    scene.environment = envs.get(next.key)!.texture;
     scene.environmentIntensity = 1;
+    bindChipEnv();
     for (const [u, v] of [['uBottom', next.sky[0]], ['uHorizon', next.sky[1]], ['uTop', next.sky[2]]] as const) (skyU[u].value as THREE.Color).setRGB(...v);
     (scene.fog as THREE.Fog).color.setRGB(...next.sky[1]);
     (haloMat.uniforms.uColor.value as THREE.Color).setRGB(...next.halo);
@@ -639,7 +760,7 @@ export async function createCenturionScene(canvas: HTMLCanvasElement, opts: Scen
     key.intensity = studio.keyLight.power * Math.pow(p.k, 0.6);   // 渐亮渐灭：起止两端灯是关着的
     sweepK = p.k;
   }
-  function setView(y: number, p: number) { yaw = yawT = y; pitch = pitchT = clampPitch(p); yawVel = 0; introUntil = 0; interact(); }
+  function setView(y: number, p: number, z?: number) { yaw = yawT = y; pitch = pitchT = clampPitch(p); yawVel = 0; introUntil = 0; if (z !== undefined) zoom = zoomT = z; interact(); }
   function nudge(dy: number, dp: number) { yawVel = 0; yawT += dy; pitchT = clampPitch(pitchT + dp); interact(); }
 
   // ---------------------------------------------------------------------------
@@ -771,7 +892,7 @@ export async function createCenturionScene(canvas: HTMLCanvasElement, opts: Scen
     dataUrl() { renderNow(true); return canvas.toDataURL('image/png'); },
     tune,
     /** 仅诊断：导出某一面某一张程序化贴图（缩小到至多 1200px 宽） */
-    debugTexture(face: 'front' | 'back' | 'chip', layer: keyof TextureSet = 'albedo') {
+    debugTexture(face: 'front' | 'back', layer: keyof TextureSet = 'albedo') {
       const src = sets[face][layer];
       const k = Math.min(1, 1200 / src.width);
       const c = document.createElement('canvas');
@@ -787,7 +908,8 @@ export async function createCenturionScene(canvas: HTMLCanvasElement, opts: Scen
       document.removeEventListener('visibilitychange', onVisibility);
       ro.disconnect();
       composer.dispose();
-      for (const t of [...Object.values(tex.front), ...Object.values(tex.back), ...Object.values(tex.chip), ...envs.values()]) t.dispose();
+      for (const t of [...Object.values(tex.front), ...Object.values(tex.back)]) t.dispose();
+      for (const rt of [...envs.values(), ...chipEnvs.values()]) rt.dispose();
       scene.traverse(o => { if (o instanceof THREE.Mesh || o instanceof THREE.Points) { o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose()); } });
       renderer.dispose();
     },

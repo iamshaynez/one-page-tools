@@ -5,21 +5,23 @@
  * 版面：以卡片左上角为原点的毫米坐标；绘制层（centurion-art）照此落笔
  * 藤蔓：种子随机生成叶 / 花 / 茎，自动避开芯片、肖像椭圆、字标与绶带
  * 影棚：三套灯光预设（面板 + 主光 + 轮廓光），由场景层实例化
+ * 芯片：位置与轮廓量自实拍贴图（centurion-chip-pads.ts，由 scripts/centurion-chip.py 生成）
  */
+import { CHIP_BASE, CHIP_BEVEL } from './centurion-chip-pads';
 
 export const CARD = { w: 85.6, h: 53.98, t: 0.81, r: 3.18, bevel: 0.12 } as const;
 
 /**
- * EMV 芯片（左上角原点，毫米）：包围盒取自实拍校正图里的金色触点。
- * pad 是 3D 芯片四周多出的量：芯片凸出卡面 0.3mm，斜视 30° 时视差约 0.18mm，
- * 外扩不够，照片里那张芯片的边缘就会从几何体旁边露出来。
+ * EMV 芯片（左上角原点，毫米）：位置、大小、圆角和倒角宽度都量自实拍校正图，
+ * 由 scripts/centurion-chip.py 写进 centurion-chip-pads.ts。底板就是照片里模块的剪影——
+ * 它的底面轮廓和照片里那张芯片重合，斜视时照片不会从几何体旁边露出来。
+ * t 是凸出卡面的总厚度；bevel 是顶面边缘倒角的水平宽度，也就是照片里那圈亮边；bevelRise 是这段倒角的竖直高度。
  */
-export const CHIP = { x: 8.06, y: 16.26, w: 13.5, h: 12.29, r: 1.6, t: 0.3, bevel: 0.06, pad: 0.25 } as const;
+export const CHIP = { ...CHIP_BASE, t: 0.3, bevel: CHIP_BEVEL, bevelRise: 0.11 } as const;
 
-/** 3D 芯片的落位：中心与外扩后的尺寸（毫米，卡片坐标系 y 朝上） */
+/** 3D 芯片的落位：中心与尺寸（毫米，卡片坐标系 y 朝上） */
 export function chipFootprint(): { cx: number; cy: number; w: number; h: number; r: number } {
-  const p = CHIP.pad;
-  return { cx: CHIP.x + CHIP.w / 2 - CARD.w / 2, cy: CARD.h / 2 - CHIP.y - CHIP.h / 2, w: CHIP.w + 2 * p, h: CHIP.h + 2 * p, r: CHIP.r + p };
+  return { cx: CHIP.x + CHIP.w / 2 - CARD.w / 2, cy: CARD.h / 2 - CHIP.y - CHIP.h / 2, w: CHIP.w, h: CHIP.h, r: CHIP.r };
 }
 
 /** 正面版面（毫米）——仅在原图贴图加载失败、回退到程序化卡面时使用 */
@@ -335,3 +337,18 @@ const MOON: Studio = {
 
 export const STUDIOS: Record<string, Studio> = { noir: NOIR, gilt: GILT, moon: MOON };
 export const STUDIO_ORDER = ['noir', 'gilt', 'moon'] as const;
+
+/**
+ * 芯片专用补光：只画进金芯片自己的环境贴图（见场景层），卡身照旧只映影棚那几盏细灯。
+ * 金属没有漫反射，亮度全靠映出来的环境——影棚为了压黑卡面，镜头身后是黑的，卡摆正时金面照见的就是那片黑，只剩深褐。
+ * 影棚原有的地面反光板与几盏条灯已经照得亮斜着看的触点，这里只补两个照不见的机位（摆正、上仰），
+ * 再按照片的布光在四周放几块柔光箱：底板那圈倒角映出它们，才是照片里那道亮边
+ */
+export const CHIP_LIGHT: Panel[] = [
+  { pos: [0, -0.87, 9.96], size: [20, 16.8], color: [1, 0.97, 0.93], power: 0.18, soft: 1 },  // 镜头正后方偏下：卡摆正时触点照见的方向
+  { pos: [-5.57, -7.07, 4.35], size: [11.5, 10.6], color: [1, 0.97, 0.93], power: 0.15, soft: 1 }, // 左前下方：上仰时触点照见的方向
+  { pos: [-10, 3, 8], size: [16, 12], color: [1, 0.95, 0.88], power: 0.9, soft: 1 },    // 左前柔光箱（最亮）：照片里左侧那圈过曝的亮边
+  { pos: [10, 2, 9], size: [10, 10], color: [1, 0.97, 0.93], power: 0.8, soft: 1 },     // 右前
+  { pos: [0, 9, 9], size: [14, 6], color: [1, 0.97, 0.93], power: 0.8, soft: 1 },       // 顶
+  { pos: [0, -8, 9], size: [14, 5], color: [1, 0.97, 0.93], power: 0.5, soft: 1 },      // 底，最弱
+];

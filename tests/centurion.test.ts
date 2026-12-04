@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  CARD, CHIP, LAYOUT, STUDIOS, STUDIO_ORDER, PITCH_LIMIT, SPEC_PANEL, TEXTURE_BASE_W, TEXTURE_TIERS,
+  CARD, CHIP, CHIP_LIGHT, LAYOUT, STUDIOS, STUDIO_ORDER, PITCH_LIMIT, SPEC_PANEL, TEXTURE_BASE_W, TEXTURE_TIERS,
   cardCssWidth, pickTextureTier, chipFootprint,
   mulberry32, generateBotany, leafTip, frontZones, backZones,
   wrapAngle, dampAngle, damp, clampPitch, fitDistance, flipTarget, sweepPath,
 } from '../src/scripts/centurion-core';
+import { CHIP_BASE, CHIP_BEVEL, CHIP_DOTS, CHIP_GROOVE, CHIP_PADS } from '../src/scripts/centurion-chip-pads';
 import { TOOLS, byKey } from '../src/data/tools';
 
 const inside = (x: number, y: number, z: { x0: number; y0: number; x1: number; y1: number }) => x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1;
@@ -34,11 +35,11 @@ describe('《百夫长》核心 — 卡体规格与版面', () => {
     expect(LAYOUT.ribbon.cx - LAYOUT.ribbon.w / 2).toBeGreaterThan(p.cx + p.rx);
   });
 
-  it('3D 芯片盖得住照片里的芯片：四周各外扩 pad（不小于斜视视差），且不越出卡面', () => {
+  it('3D 芯片的落位就是照片里模块的剪影（不外扩、不内缩），且不越出卡面', () => {
     const fp = chipFootprint();
-    expect(CHIP.pad).toBeGreaterThanOrEqual(0.18);
-    expect(fp.w - CHIP.w).toBeCloseTo(2 * CHIP.pad, 10);
-    expect(fp.h - CHIP.h).toBeCloseTo(2 * CHIP.pad, 10);
+    expect(fp.w).toBe(CHIP.w);
+    expect(fp.h).toBe(CHIP.h);
+    expect(fp.r).toBe(CHIP.r);
     const cx = fp.cx + CARD.w / 2, cy = CARD.h / 2 - fp.cy;   // 换回左上角原点
     expect(cx).toBeCloseTo(CHIP.x + CHIP.w / 2, 10);
     expect(cy).toBeCloseTo(CHIP.y + CHIP.h / 2, 10);
@@ -46,6 +47,21 @@ describe('《百夫长》核心 — 卡体规格与版面', () => {
     expect(cx + fp.w / 2).toBeLessThan(CARD.w);
     expect(cy - fp.h / 2).toBeGreaterThan(0);
     expect(cy + fp.h / 2).toBeLessThan(CARD.h);
+    // 厚度容得下正背两面的倒角，还剩一段直壁；顶面倒角比底板圆角窄，圆角处才扫得开
+    expect(CHIP.t).toBeGreaterThan(CHIP.bevelRise + 0.15);
+    expect(CHIP.bevel).toBeLessThan(CHIP.r);
+  });
+
+  it('芯片数据与 centurion-core 的 CHIP 同源：位置、大小、圆角、倒角宽度都是脚本量出来的那一份', () => {
+    expect(CHIP.x).toBe(CHIP_BASE.x);
+    expect(CHIP.y).toBe(CHIP_BASE.y);
+    expect(CHIP.w).toBe(CHIP_BASE.w);
+    expect(CHIP.h).toBe(CHIP_BASE.h);
+    expect(CHIP.r).toBe(CHIP_BASE.r);
+    expect(CHIP.bevel).toBe(CHIP_BEVEL);
+    expect(CHIP_BEVEL).toBeGreaterThan(0.15);
+    expect(CHIP_GROOVE).toBeGreaterThan(0.08);
+    expect(CHIP_GROOVE).toBeLessThan(0.2);
   });
 
   it('注册表里有这件展品，且带 FAQ', () => {
@@ -54,6 +70,111 @@ describe('《百夫长》核心 — 卡体规格与版面', () => {
     expect(tool?.category).toBe('create');
     expect(tool?.seo?.faq?.length).toBeGreaterThanOrEqual(3);
     expect(new Set(TOOLS.map(t => t.key)).size).toBe(TOOLS.length);
+  });
+});
+
+describe('《百夫长》核心 — 芯片版图（量自实拍贴图）', () => {
+  type Poly = number[];
+  const pts = (p: Poly) => { const out: Array<[number, number]> = []; for (let i = 0; i < p.length; i += 2) out.push([p[i], p[i + 1]]); return out; };
+  const area = (p: Poly) => { let a = 0; const v = pts(p); for (let i = 0; i < v.length; i++) { const [x0, y0] = v[i], [x1, y1] = v[(i + 1) % v.length]; a += x0 * y1 - x1 * y0; } return a / 2; };
+  const inside = (p: Poly, x: number, y: number) => {
+    const v = pts(p);
+    let hit = false;
+    for (let i = 0, j = v.length - 1; i < v.length; j = i++) {
+      const [xi, yi] = v[i], [xj, yj] = v[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+    }
+    return hit;
+  };
+  /** 两条线段的最短距离；相交为 0 */
+  const segDist = (a: [number, number], b: [number, number], c: [number, number], d: [number, number]) => {
+    const cross = (o: [number, number], p: [number, number], q: [number, number]) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+    const d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c), d4 = cross(a, b, d);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+    // 不相交：最短距离要么是端点到另一条线段的垂足，要么是端点之间
+    const toSeg = (p: [number, number], q: [number, number], r: [number, number]) => {
+      const dx = q[0] - p[0], dy = q[1] - p[1], l = dx * dx + dy * dy;
+      const t = l ? Math.min(1, Math.max(0, ((r[0] - p[0]) * dx + (r[1] - p[1]) * dy) / l)) : 0;
+      return Math.hypot(r[0] - p[0] - t * dx, r[1] - p[1] - t * dy);
+    };
+    return Math.min(toSeg(a, b, c), toSeg(a, b, d), toSeg(c, d, a), toSeg(c, d, b));
+  };
+  const gap = (p: Poly, q: Poly) => {
+    const a = pts(p), b = pts(q);
+    let g = Infinity;
+    for (let i = 0; i < a.length; i++) for (let j = 0; j < b.length; j++) g = Math.min(g, segDist(a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length]));
+    return g;
+  };
+  /** 底板圆角矩形往里收 inset 之后的范围内（四个角是圆弧） */
+  const within = (p: Poly, inset: number) => {
+    const hw = CHIP.w / 2 - inset, hh = CHIP.h / 2 - inset, r = Math.max(0, CHIP.r - inset);
+    for (const [x, y] of pts(p)) {
+      const qx = Math.abs(x) - (hw - r), qy = Math.abs(y) - (hh - r);
+      if (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) > r + 0.02) return false;
+    }
+    return true;
+  };
+  // 版图坐标（原点在剪影包围盒左上角、y 向下，和生成脚本一致）→ 数据坐标（原点在底板中心、y 向上）
+  const at = (x: number, y: number): [number, number] => [x - 6.745, 6.155 - y];
+  const padAt = (x: number, y: number) => CHIP_PADS.findIndex((p) => inside(p, ...at(x, y)));
+
+  it('九块平面：多边形合法、逆时针、都在顶面平区里，彼此隔着刻线互不相交', () => {
+    expect(CHIP_PADS).toHaveLength(9);
+    let total = 0;
+    for (const p of CHIP_PADS) {
+      expect(p.length % 2).toBe(0);
+      expect(p.length).toBeGreaterThanOrEqual(8);
+      expect(p.every(Number.isFinite)).toBe(true);
+      expect(area(p)).toBeGreaterThan(0.5);
+      expect(within(p, CHIP_BEVEL - 0.02)).toBe(true);
+      total += area(p);
+    }
+    // 顶面约 145 mm²，刻线占去十来个
+    expect(total).toBeGreaterThan(128);
+    expect(total).toBeLessThan(141);
+    for (let i = 0; i < CHIP_PADS.length; i++) for (let j = i + 1; j < CHIP_PADS.length; j++) {
+      expect(gap(CHIP_PADS[i], CHIP_PADS[j])).toBeGreaterThanOrEqual(CHIP_GROOVE - 0.03);
+    }
+  });
+
+  it('拓扑和照片一致：刻线的盲端让 C3、C7、下舌与中柱连成一整块，右上窄条与右上角连在顶帽上', () => {
+    const stem = padAt(6.7, 6.3);
+    expect(stem).toBeGreaterThanOrEqual(0);
+    expect(padAt(2.5, 8.7)).toBe(stem);        // C3：左竖线下端是盲端
+    expect(padAt(11.0, 8.7)).toBe(stem);       // C7：右竖线下端是盲端
+    expect(padAt(6.74, 11.4)).toBe(stem);      // 下舌
+    const cap = padAt(3.0, 1.3);
+    expect(cap).toBeGreaterThanOrEqual(0);
+    expect(cap).not.toBe(stem);
+    expect(padAt(12.6, 1.2)).toBe(cap);        // 右上角：U 形刻线不封口
+    expect(padAt(11.5, 2.28)).toBe(cap);       // 右上窄条：西端渐隐，通向顶帽
+    const boot = padAt(0.75, 1.9);
+    expect(boot).toBeGreaterThanOrEqual(0);
+    expect(padAt(3.0, 2.32)).toBe(boot);       // 左上靴子的鞋尖
+    // 其余四块触点、左下、右下各自独立
+    expect(new Set([padAt(2.5, 3.7), padAt(2.5, 6.2), padAt(11.0, 3.65), padAt(11.0, 6.2), padAt(3.5, 11.0), padAt(10.5, 11.0)]).size).toBe(6);
+  });
+
+  it('中柱最大、顶帽其次、靴子最小；三个凸点各自落在某块平面的里面，互不相交', () => {
+    const bySize = CHIP_PADS.map((p) => area(p)).sort((a, b) => b - a);
+    expect(bySize[0]).toBeGreaterThan(45);
+    expect(bySize[1]).toBeGreaterThan(18);
+    expect(bySize[1]).toBeLessThan(30);
+    expect(bySize[8]).toBeLessThan(2.5);
+    expect(CHIP_DOTS).toHaveLength(3);
+    for (const d of CHIP_DOTS) {
+      const p = pts(d);
+      expect(d.length % 2).toBe(0);
+      expect(area(d)).toBeGreaterThan(0.08);
+      expect(area(d)).toBeLessThan(0.2);
+      // 整个凸点（连轮廓）都在同一块平面里，且离平面边缘至少 0.05 mm——凸点要踩在平面的顶面上
+      const owners = CHIP_PADS.map((_, k) => k).filter((k) => p.every(([x, y]) => inside(CHIP_PADS[k], x, y)));
+      expect(owners).toHaveLength(1);
+      expect(gap(d, CHIP_PADS[owners[0]])).toBeGreaterThan(0.05);
+    }
+    expect(gap(CHIP_DOTS[0], CHIP_DOTS[1])).toBeGreaterThan(1);
+    expect(gap(CHIP_DOTS[0], CHIP_DOTS[2])).toBeGreaterThan(1);
+    expect(gap(CHIP_DOTS[1], CHIP_DOTS[2])).toBeGreaterThan(1);
   });
 });
 
@@ -238,5 +359,24 @@ describe('《百夫长》核心 — 影棚预设', () => {
       expect(s.sky).toHaveLength(3);
     }
     expect(new Set(STUDIO_ORDER.map(k => STUDIOS[k].label)).size).toBe(3);
+  });
+
+  it('芯片补光：卡摆正、上仰这两个影棚照不到的机位，触点照见的方向上都有柔光；其余面板全在卡的正面一侧', () => {
+    // 与场景层同一套转法（先俯仰后偏航），算出平的触点映向哪个方向：r = 2 (n·v) n − v，v 指向正前方略高处的相机
+    const mirror = (yaw: number, pitch: number): number[] => {
+      const n = [Math.sin(yaw), -Math.cos(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+      const v = [0, 1.5, 17.88], len = Math.hypot(v[0], v[1], v[2]);
+      const d = n[1] * v[1] / len + n[2] * v[2] / len;
+      return n.map((c) => 2 * d * c).map((c, i) => c - v[i] / len);
+    };
+    const deg = (a: number[], b: number[]) => Math.acos(Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b)))) * 180 / Math.PI;
+    const nearest = (yaw: number, pitch: number) => Math.min(...CHIP_LIGHT.map((p) => deg(mirror(yaw, pitch), p.pos)));
+    for (const p of CHIP_LIGHT) {
+      expect(p.pos[2]).toBeGreaterThan(0);          // 都在卡的正面这一侧：芯片只在正面
+      expect(p.soft).toBe(1);                       // 全是圆顶柔光——补光面板叠画，圆顶的边缘才接得上
+      expect(p.power).toBeGreaterThan(0);
+    }
+    expect(nearest(0, 0)).toBeLessThan(15);                 // 卡摆正
+    expect(nearest(-0.34, 0.45)).toBeLessThan(15);          // 默认偏航、上仰到头附近
   });
 });

@@ -1,8 +1,9 @@
 /**
  * 《百夫长》绘制层
  *
- * 正面：实拍校正图逐像素贴图（paintFrontFromPhoto / paintChipFromPhoto），其余三张图由像素分类派生；
- *       原图加载失败时回退到程序化卡面（paintFront / paintChip）。
+ * 正面：实拍校正图逐像素贴图（paintFrontFromPhoto），其余三张图由像素分类派生；
+ *       原图加载失败时回退到程序化卡面（paintFront）。
+ * 芯片不在这里画：它是真几何（底板 + 凸起的触点），轮廓与分区见 centurion-chip-pads.ts。
  * 背面：Canvas 2D 程序化生成（零素材）。
  *
  * 每个面输出四张图（同一毫米坐标系，左上角原点）：
@@ -10,7 +11,7 @@
  * 版面坐标取自 centurion-core 的 CARD / LAYOUT / BACK；藤蔓布局由种子生成。
  */
 import {
-  BACK, CARD, CHIP, LAYOUT, TEXTURE_BASE_W, chipFootprint, generateBotany, leafTip, mulberry32,
+  BACK, CARD, CHIP, LAYOUT, TEXTURE_BASE_W, generateBotany, leafTip, mulberry32,
   type Flower, type Leaf, type Vine,
 } from './centurion-core';
 
@@ -445,38 +446,6 @@ export function paintBack(s: number): TextureSet {
 }
 
 // ---------------------------------------------------------------------------
-// 芯片
-// ---------------------------------------------------------------------------
-export function paintChip(s: number): TextureSet {
-  const coat = new Coat(CHIP.w, CHIP.h, s);
-  const { w, h } = CHIP;
-  coat.fillAll('albedo', (() => { const g = coat.cs.albedo; const gr = g.createRadialGradient(w * 0.45, h * 0.4, 0.5, w * 0.5, h * 0.5, h * 0.78); gr.addColorStop(0, '#e2c684'); gr.addColorStop(0.6, '#cfae68'); gr.addColorStop(1, '#b08e4c'); return gr; })());
-  coat.fillAll('height', gray(0.6)); coat.fillAll('rough', gray(0.24)); coat.fillAll('metal', gray(1));
-  // 触点微纹
-  const rng = mulberry32(31);
-  for (let i = 0; i < 160; i++) {
-    const y = rng() * h;
-    coat.paint([['albedo', rng() < 0.5 ? 'rgba(255,245,210,0.07)' : 'rgba(70,50,20,0.07)']], (g) => { g.moveTo(0, y); g.lineTo(w, y + (rng() - 0.5) * 0.1); }, 0.05);
-  }
-  // 分隔线：中央竖线，左右各两条横线错位，外框内缩
-  const inset = 0.7, lines: Array<[number, number, number, number]> = [
-    [w / 2, inset, w / 2, h - inset],
-    [inset, h * 0.36, w / 2, h * 0.36], [inset, h * 0.70, w / 2, h * 0.70],
-    [w / 2, h * 0.44, w - inset, h * 0.44], [w / 2, h * 0.76, w - inset, h * 0.76],
-  ];
-  const line = (g: Ctx) => { for (const [a, b, c, d] of lines) { g.moveTo(a, b); g.lineTo(c, d); } };
-  const border = (g: Ctx) => roundedRect(g, inset, inset, w - inset * 2, h - inset * 2, 0.7);
-  coat.paint([['height', gray(0.36)], ['rough', gray(0.55)]], line, 0.3);
-  coat.paint([['height', gray(0.36)], ['rough', gray(0.55)]], border, 0.26);
-  // 先铺一线浅金再压深线，触点边缘便有浮雕感
-  coat.paint([['albedo', 'rgba(255,238,190,0.24)']], line, 0.46);
-  coat.paint([['albedo', 'rgba(255,238,190,0.24)']], border, 0.42);
-  coat.paint([['albedo', 'rgba(92,70,30,0.9)']], line, 0.2);
-  coat.paint([['albedo', 'rgba(92,70,30,0.85)']], border, 0.18);
-  return finish(coat, 2.6);
-}
-
-// ---------------------------------------------------------------------------
 // 高度 → 法线（Sobel；画布 y 向下而贴图 v 向上，故绿通道取 +dy）
 // ---------------------------------------------------------------------------
 export function heightToNormal(height: HTMLCanvasElement, strength = 2): HTMLCanvasElement {
@@ -511,14 +480,6 @@ function specularFromMetal(metal: HTMLCanvasElement): HTMLCanvasElement {
     img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
   }
   out.getContext('2d')!.putImageData(img, 0, 0);
-  return out;
-}
-
-function flatCanvas(w: number, h: number, value: number): HTMLCanvasElement {
-  const out = makeCanvas(w, h);
-  const g = out.getContext('2d')!;
-  g.fillStyle = `rgb(${value},${value},${value})`;
-  g.fillRect(0, 0, w, h);
   return out;
 }
 
@@ -627,48 +588,6 @@ export function paintFrontFromPhoto(img: HTMLImageElement, opts: { normalWidth?:
   }
   relief.getContext('2d')!.putImageData(rd, 0, 0);
   return { albedo, normal: heightToNormal(relief, 0.7), rough: roughCanvas, metal: metalCanvas, specular: specCanvas };
-}
-
-const toSrgb = (v: number) => { const c = clamp01(v); return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)); };
-const CHIP_GOLD = [1, 0.78, 0.38];   // 金的反射率（线性）：金的颜色来自它反射的光，不是颜料
-
-/**
- * 芯片：触点的分区、刻线与亮边来自校正图，颜色换成金的反射率。
- * 照片里的金是当时的室内光照出来的，又暗又褐——暗影棚里原样贴上去就是一块黑。
- * 所以把照片的大尺度明暗（那是在记录光照）除掉，只留下比它细的起伏（刻线、分区边、磨损），乘到金色上；
- * 芯片亮不亮交给影棚：默认机位，它照见的正是那块地面反光板。
- */
-export function paintChipFromPhoto(img: HTMLImageElement): TextureSet {
-  const s = img.naturalWidth / CARD.w;
-  const fp = chipFootprint();
-  const w = Math.round(fp.w * s), h = Math.round(fp.h * s);
-  const albedo = makeCanvas(w, h);
-  const ag = albedo.getContext('2d')!;
-  ag.imageSmoothingEnabled = true; ag.imageSmoothingQuality = 'high';
-  // 照片里芯片的包围盒铺满整个 3D 芯片面（含 pad）：面外不留黑边，放大 3% 肉眼不可辨
-  ag.drawImage(img, CHIP.x * s, CHIP.y * s, CHIP.w * s, CHIP.h * s, 0, 0, w, h);
-  const data = ag.getImageData(0, 0, w, h).data;
-  const low = softBlur(albedo, 1.5 * s);   // 大尺度明暗：约 1.5mm 一格
-  const ld = low.getContext('2d')!.getImageData(0, 0, w, h).data;
-  const out = grayImage(w, h), metal = grayImage(w, h), rough = grayImage(w, h), lum = grayImage(w, h);
-  for (let i = 0; i < data.length; i += 4) {
-    const l = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-    const b = 0.299 * ld[i] + 0.587 * ld[i + 1] + 0.114 * ld[i + 2];
-    // 相对明暗：比四周亮的是凸起的棱与反光的触点面，暗的是刻线。夹在 0.35–1.3，照片里的脏点不至于变成深沟
-    const rel = Math.pow(Math.min(1.3, Math.max(0.35, (l + 4) / (b + 4))), 0.8);
-    out.data[i] = toSrgb(CHIP_GOLD[0] * rel); out.data[i + 1] = toSrgb(CHIP_GOLD[1] * rel); out.data[i + 2] = toSrgb(CHIP_GOLD[2] * rel); out.data[i + 3] = 255;
-    // 触点面是抛光的（糙度低），刻线里更糙
-    const ro = 0.2 + 0.14 * (1 - smoothstep(0.7, 1.0, rel));
-    metal.data[i] = metal.data[i + 1] = metal.data[i + 2] = 255; metal.data[i + 3] = 255;
-    rough.data[i] = rough.data[i + 1] = rough.data[i + 2] = Math.round(ro * 255); rough.data[i + 3] = 255;
-    lum.data[i] = lum.data[i + 1] = lum.data[i + 2] = Math.round(l); lum.data[i + 3] = 255;
-  }
-  albedo.getContext('2d')!.putImageData(out, 0, 0);
-  const metalCanvas = makeCanvas(w, h), roughCanvas = makeCanvas(w, h), lumCanvas = makeCanvas(w, h);
-  metalCanvas.getContext('2d')!.putImageData(metal, 0, 0);
-  roughCanvas.getContext('2d')!.putImageData(rough, 0, 0);
-  lumCanvas.getContext('2d')!.putImageData(lum, 0, 0);
-  return { albedo, normal: heightToNormal(softBlur(lumCanvas, 2), 0.7), rough: roughCanvas, metal: metalCanvas, specular: flatCanvas(w, h, 255) };
 }
 
 /** 预载卡片用字（Noto Serif SC 由页面加载；超时则回退系统衬线） */
