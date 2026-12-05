@@ -430,6 +430,22 @@ const jsonLd = [
         <path d="M39 35v31M39 51l22-17M39 51l24 17" fill="none" stroke="#161b1e" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>`;
     }
+    if (mark === 'google') {
+      return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="gemini-bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#17203d"/><stop offset="1" stop-color="#0b101d"/>
+          </linearGradient>
+          <linearGradient id="gemini-g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#58f0ff"/>
+            <stop offset="0.5" stop-color="#4e8cff"/>
+            <stop offset="1" stop-color="#c46cff"/>
+          </linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="24" fill="url(#gemini-bg)"/>
+        <path d="M50 14C52.6 35.8 64.2 47.4 86 50C64.2 52.6 52.6 64.2 50 86C47.4 64.2 35.8 52.6 14 50C35.8 47.4 47.4 35.8 50 14Z" fill="url(#gemini-g)"/>
+      </svg>`;
+    }
     return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2b251e"/><text x="50" y="68" text-anchor="middle" font-size="46" font-weight="700" fill="#c9a35a" font-family="serif">模</text></svg>`;
   }
 

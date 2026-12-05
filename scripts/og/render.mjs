@@ -32,6 +32,10 @@ const EXTRA = [
     key: 'qinride-kimi-k31-pro', name: '摇摇车 · Kimi K3.1 Pro', icon: '辇', category: 'create', since: '2026-12',
     desc: 'Kimi K3.1 Pro 独立生成：秦始皇身着冕服，在秦宫高台乘做旧喜羊羊摇摇车，全程序 Three.js 建模。',
   },
+  {
+    key: 'qinride-gemini-4-neon', name: '摇摇车 · Gemini 4 Neon', icon: '辇', category: 'create', since: '2026-12',
+    desc: 'Gemini 4 Neon 独立生成：高精度雕塑秦始皇身着十二旒玄金冕服，乘做旧劣质塑料喜羊羊摇摇车在秦宫大殿前仰后合，中式梦核光影。',
+  },
   { key: 'site', name: '玩具展馆', icon: '玩' },
 ];
 

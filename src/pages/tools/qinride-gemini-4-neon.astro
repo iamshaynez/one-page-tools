@@ -1,0 +1,610 @@
+---
+import Base from '../../layouts/Base.astro';
+import ImmersiveSeo from '../../components/ImmersiveSeo.astro';
+---
+
+<Base
+  title="始皇帝的摇摇车 · Gemini 4 Neon | 玩具展馆"
+  description="Three.js 全程手雕写实秦始皇驾驭做旧塑料喜羊羊儿童摇摇车，置身咸阳正殿中式梦核光影与七彩霓虹，支持非线性四连杆摇摆、2-Bone 手部 IK、十二旒玉珠物理摆动、64 SPP 随机路径追踪精渲及 Web Audio 儿歌混响。"
+  keywords={[
+    '秦始皇摇摇车',
+    '喜羊羊儿童摇摇车',
+    'Three.js 3D展品',
+    '中式梦核',
+    '路径追踪',
+    'Gemini 4 Neon',
+    'WebGL2',
+  ]}
+  ogImage="/og/qinride-gemini-4-neon.jpg"
+>
+  <main class="stage-root">
+    <div id="scene-host" class="scene-host" aria-label="始皇帝的喜羊羊摇摇车 3D 交互画布"></div>
+
+    <!-- Top-Left Navigation -->
+    <nav class="hud-top-left" aria-label="页面导航">
+      <a class="hud-pill hud-link" href="/tools/qinride/">← 模型选卡</a>
+      <a class="hud-pill hud-link" href="/">大厅</a>
+    </nav>
+
+    <!-- Top-Right Title & Path-Trace Live Badge -->
+    <header class="hud-top-right">
+      <div class="hud-title-card">
+        <span class="hud-eyebrow">咸阳正殿 · 梦核幻境</span>
+        <h1 class="hud-title">始皇帝的摇摇车 · Gemini 4 Neon</h1>
+      </div>
+      <div class="hud-badges">
+        <span id="coin-badge" class="hud-pill hud-badge-gold">已投币 1 枚</span>
+        <span id="fps-badge" class="hud-pill hud-badge-muted">-- FPS</span>
+        <span id="spp-badge" class="hud-pill hud-badge-neon" hidden>光追精渲 0/64 SPP</span>
+      </div>
+    </header>
+
+    <!-- Bottom Floating Control Dock -->
+    <section class="hud-dock" aria-label="交互控制台">
+      <div class="dock-row">
+        <button id="btn-coin" type="button" class="dock-btn dock-btn-gold">
+          <span class="btn-icon">🪙</span> 投币一元
+        </button>
+
+        <div class="dock-divider" aria-hidden="true"></div>
+
+        <button id="btn-audio" type="button" class="dock-btn" aria-pressed="false">
+          <span class="btn-icon">🎵</span> 儿歌开关
+        </button>
+        <label class="sr-only" for="select-song">选择儿歌</label>
+        <select id="select-song" class="dock-select" aria-label="选择儿歌">
+          <option value="tigers">两只老虎</option>
+          <option value="doll">洋娃娃</option>
+          <option value="star">小星星</option>
+        </select>
+
+        <div class="dock-divider" aria-hidden="true"></div>
+
+        <div class="dock-group" role="group" aria-label="摇摆速度">
+          <button type="button" class="dock-seg" data-speed="chill">悠闲</button>
+          <button type="button" class="dock-seg is-active" data-speed="classic">经典</button>
+          <button type="button" class="dock-seg" data-speed="turbo">狂飙</button>
+          <button type="button" class="dock-seg" data-speed="paused">暂停</button>
+        </div>
+
+        <div class="dock-divider" aria-hidden="true"></div>
+
+        <div class="dock-group" role="group" aria-label="机位预设">
+          <button type="button" class="dock-seg is-active" data-preset="hero">殿前</button>
+          <button type="button" class="dock-seg" data-preset="emperor">天子</button>
+          <button type="button" class="dock-seg" data-preset="ride">摇车</button>
+          <button type="button" class="dock-seg" data-preset="dreamcore">梦核</button>
+          <button type="button" class="dock-seg" data-preset="wide">全景</button>
+        </div>
+
+        <div class="dock-divider" aria-hidden="true"></div>
+
+        <button id="btn-pathtrace" type="button" class="dock-btn" aria-pressed="false">
+          光追精渲
+        </button>
+        <button id="btn-quality" type="button" class="dock-btn" data-quality="high">
+          画质: 高清
+        </button>
+        <button id="btn-snapshot" type="button" class="dock-btn">
+          留影
+        </button>
+      </div>
+    </section>
+
+    <!-- Graceful WebGL2 Fallback Overlay -->
+    <div id="webgl-fallback" class="fallback-overlay" hidden>
+      <div class="fallback-card">
+        <h2>无法初始化 WebGL2 渲染器</h2>
+        <p id="fallback-reason">当前浏览器或设备未开启硬件图形加速（WebGL2），请更换现代桌面浏览器或开启 GPU 加速后重试。</p>
+        <div class="fallback-actions">
+          <a class="hud-pill hud-link" href="/tools/qinride/">← 返回模型选卡</a>
+          <a class="hud-pill hud-link" href="/">返回大厅</a>
+        </div>
+      </div>
+    </div>
+
+    <ImmersiveSeo toolKey="qinride" />
+  </main>
+</Base>
+
+<script>
+  import { mountQinRideScene } from '../../features/qinride-gemini4-neon/scene.ts';
+  import type {
+    CameraPreset,
+    QualityMode,
+    SceneHandle,
+    SongId,
+    SpeedMode,
+  } from '../../features/qinride-gemini4-neon/types.ts';
+
+  const host = document.getElementById('scene-host');
+  const fallbackEl = document.getElementById('webgl-fallback');
+  const fallbackReasonEl = document.getElementById('fallback-reason');
+
+  const coinBadge = document.getElementById('coin-badge');
+  const fpsBadge = document.getElementById('fps-badge');
+  const sppBadge = document.getElementById('spp-badge');
+
+  const btnCoin = document.getElementById('btn-coin');
+  const btnAudio = document.getElementById('btn-audio');
+  const selectSong = document.getElementById('select-song') as HTMLSelectElement | null;
+  const btnPathTrace = document.getElementById('btn-pathtrace');
+  const btnQuality = document.getElementById('btn-quality');
+  const btnSnapshot = document.getElementById('btn-snapshot');
+
+  const speedButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-speed]'));
+  const presetButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-preset]'));
+
+  let sceneHandle: SceneHandle | null = null;
+  let pathTraceOn = false;
+  let qualityMode: QualityMode = 'high';
+
+  const syncSpeedUI = (mode: SpeedMode) => {
+    for (const btn of speedButtons) {
+      btn.classList.toggle('is-active', btn.dataset.speed === mode);
+    }
+  };
+
+  const syncPresetUI = (preset: CameraPreset) => {
+    for (const btn of presetButtons) {
+      btn.classList.toggle('is-active', btn.dataset.preset === preset);
+    }
+  };
+
+  const syncAudioUI = (on: boolean) => {
+    if (!btnAudio) return;
+    btnAudio.classList.toggle('is-active', on);
+    btnAudio.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btnAudio.innerHTML = on
+      ? '<span class="btn-icon">🔊</span> 儿歌开启'
+      : '<span class="btn-icon">🎵</span> 儿歌开关';
+  };
+
+  if (host) {
+    try {
+      sceneHandle = mountQinRideScene(host, {
+        onSampleProgress(spp, maxSpp) {
+          if (!sppBadge) return;
+          const active = sceneHandle ? sceneHandle.getStats().pathTrace : pathTraceOn;
+          pathTraceOn = active;
+          if (btnPathTrace) {
+            btnPathTrace.classList.toggle('is-active', active);
+            btnPathTrace.setAttribute('aria-pressed', active ? 'true' : 'false');
+          }
+          if (active) {
+            sppBadge.hidden = false;
+            sppBadge.textContent =
+              spp >= maxSpp
+                ? `光追精渲 ${maxSpp}/${maxSpp} SPP · 已收敛`
+                : `光追精渲 ${spp}/${maxSpp} SPP`;
+          } else {
+            sppBadge.hidden = true;
+          }
+        },
+        onRideState(running, coinCount) {
+          if (coinBadge) {
+            coinBadge.textContent = running ? `已投币 ${coinCount} 枚 · 运转中` : `已投币 ${coinCount} 枚 · 已暂停`;
+          }
+        },
+        onFps(fps) {
+          if (fpsBadge) {
+            fpsBadge.textContent = `${fps} FPS`;
+          }
+        },
+      });
+    } catch (err) {
+      if (fallbackEl) fallbackEl.hidden = false;
+      if (fallbackReasonEl && err instanceof Error) {
+        fallbackReasonEl.textContent = err.message;
+      }
+    }
+  }
+
+  btnCoin?.addEventListener('click', () => {
+    if (!sceneHandle) return;
+    sceneHandle.insertCoin();
+    syncAudioUI(sceneHandle.isAudioOn());
+    const stats = sceneHandle.getStats();
+    syncSpeedUI(stats.speed);
+  });
+
+  btnAudio?.addEventListener('click', () => {
+    if (!sceneHandle) return;
+    const on = sceneHandle.toggleAudio();
+    syncAudioUI(on);
+  });
+
+  selectSong?.addEventListener('change', () => {
+    if (!sceneHandle || !selectSong) return;
+    sceneHandle.setSong(selectSong.value as SongId);
+  });
+
+  for (const btn of speedButtons) {
+    btn.addEventListener('click', () => {
+      if (!sceneHandle) return;
+      const mode = btn.dataset.speed as SpeedMode;
+      sceneHandle.setSpeed(mode);
+      syncSpeedUI(mode);
+    });
+  }
+
+  for (const btn of presetButtons) {
+    btn.addEventListener('click', () => {
+      if (!sceneHandle) return;
+      const preset = btn.dataset.preset as CameraPreset;
+      sceneHandle.setCameraPreset(preset);
+      syncPresetUI(preset);
+    });
+  }
+
+  btnPathTrace?.addEventListener('click', () => {
+    if (!sceneHandle || !btnPathTrace) return;
+    pathTraceOn = !pathTraceOn;
+    sceneHandle.setPathTraceMode(pathTraceOn);
+    btnPathTrace.classList.toggle('is-active', pathTraceOn);
+    btnPathTrace.setAttribute('aria-pressed', pathTraceOn ? 'true' : 'false');
+    if (sppBadge) {
+      sppBadge.hidden = !pathTraceOn;
+      if (pathTraceOn) sppBadge.textContent = '光追精渲 0/64 SPP';
+    }
+  });
+
+  btnQuality?.addEventListener('click', () => {
+    if (!sceneHandle || !btnQuality) return;
+    qualityMode = qualityMode === 'high' ? 'balanced' : 'high';
+    sceneHandle.setQuality(qualityMode);
+    btnQuality.dataset.quality = qualityMode;
+    btnQuality.textContent = qualityMode === 'high' ? '画质: 高清' : '画质: 均衡';
+  });
+
+  btnSnapshot?.addEventListener('click', () => {
+    if (!sceneHandle) return;
+    const dataUrl = sceneHandle.snapshot();
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = `qinride-gemini4-neon-${Date.now()}.png`;
+    link.click();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (!sceneHandle) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'SELECT' || target.tagName === 'INPUT')) return;
+
+    if (e.key === '1') {
+      sceneHandle.setCameraPreset('hero');
+      syncPresetUI('hero');
+    } else if (e.key === '2') {
+      sceneHandle.setCameraPreset('emperor');
+      syncPresetUI('emperor');
+    } else if (e.key === '3') {
+      sceneHandle.setCameraPreset('ride');
+      syncPresetUI('ride');
+    } else if (e.key === '4') {
+      sceneHandle.setCameraPreset('dreamcore');
+      syncPresetUI('dreamcore');
+    } else if (e.key === '5') {
+      sceneHandle.setCameraPreset('wide');
+      syncPresetUI('wide');
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      const cur = sceneHandle.getStats().speed;
+      const next: SpeedMode = cur === 'paused' ? 'classic' : 'paused';
+      sceneHandle.setSpeed(next);
+      syncSpeedUI(next);
+    } else if (e.key.toLowerCase() === 'c') {
+      btnCoin?.click();
+    } else if (e.key.toLowerCase() === 'm') {
+      btnAudio?.click();
+    } else if (e.key.toLowerCase() === 'r') {
+      btnPathTrace?.click();
+    }
+  });
+
+  const cleanup = () => {
+    sceneHandle?.dispose();
+    sceneHandle = null;
+  };
+  window.addEventListener('pagehide', cleanup);
+  window.addEventListener('beforeunload', cleanup);
+</script>
+
+<style>
+  .stage-root {
+    position: relative;
+    width: 100vw;
+    height: 100dvh;
+    overflow: hidden;
+    background: #070b0f;
+    color: #f3ecda;
+    font-family: 'Noto Serif SC', system-ui, -apple-system, sans-serif;
+    user-select: none;
+  }
+
+  .scene-host {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .hud-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    font-size: 0.82rem;
+    letter-spacing: 0.06em;
+    border-radius: 999px;
+    background: rgba(12, 13, 18, 0.72);
+    border: 1px solid rgba(227, 186, 91, 0.28);
+    color: #f3ecda;
+    backdrop-filter: blur(10px);
+    text-decoration: none;
+    transition: border-color 0.16s, background 0.16s, transform 0.16s;
+  }
+
+  .hud-link:hover {
+    border-color: rgba(244, 211, 120, 0.75);
+    background: rgba(24, 22, 24, 0.88);
+    transform: translateY(-1px);
+  }
+
+  .hud-top-left {
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    z-index: 40;
+    display: flex;
+    gap: 8px;
+  }
+
+  .hud-top-right {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .hud-title-card {
+    padding: 8px 16px;
+    border-radius: 12px;
+    background: rgba(12, 13, 18, 0.72);
+    border: 1px solid rgba(227, 186, 91, 0.30);
+    backdrop-filter: blur(10px);
+    text-align: right;
+  }
+
+  .hud-eyebrow {
+    display: block;
+    font-size: 0.68rem;
+    letter-spacing: 0.18em;
+    color: #9ecfd6;
+    margin-bottom: 2px;
+  }
+
+  .hud-title {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: #f2cf78;
+  }
+
+  .hud-badges {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .hud-badge-gold {
+    border-color: rgba(235, 192, 88, 0.45);
+    color: #f4d685;
+    font-size: 0.75rem;
+    padding: 4px 10px;
+  }
+
+  .hud-badge-muted {
+    border-color: rgba(241, 241, 239, 0.18);
+    color: rgba(241, 241, 239, 0.76);
+    font-size: 0.74rem;
+    padding: 4px 10px;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+  }
+
+  .hud-badge-neon {
+    border-color: rgba(112, 236, 212, 0.6);
+    color: #8df7e4;
+    background: rgba(14, 34, 38, 0.82);
+    font-size: 0.75rem;
+    padding: 4px 10px;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+  }
+
+  .hud-dock {
+    position: fixed;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    z-index: 50;
+    max-width: calc(100vw - 24px);
+    padding: 7px 10px;
+    border-radius: 16px;
+    background: rgba(10, 11, 16, 0.90);
+    border: 1px solid rgba(227, 186, 91, 0.34);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(14px);
+  }
+
+  .dock-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .dock-divider {
+    width: 1px;
+    height: 20px;
+    background: rgba(227, 186, 91, 0.22);
+    margin: 0 2px;
+  }
+
+  .dock-group {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .dock-btn,
+  .dock-seg,
+  .dock-select {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: rgba(243, 236, 218, 0.88);
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 0.78rem;
+    font-weight: 500;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.14s, color 0.14s, border-color 0.14s, transform 0.12s;
+    white-space: nowrap;
+  }
+
+  .dock-btn {
+    border-color: rgba(227, 186, 91, 0.24);
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .dock-btn:hover,
+  .dock-seg:hover {
+    background: rgba(227, 186, 91, 0.16);
+    color: #fff8e6;
+  }
+
+  .dock-btn:active,
+  .dock-seg:active {
+    transform: scale(0.97);
+  }
+
+  .dock-btn-gold {
+    background: linear-gradient(135deg, rgba(214, 155, 42, 0.34), rgba(164, 42, 28, 0.36));
+    border-color: rgba(244, 206, 108, 0.62);
+    color: #ffeab3;
+    font-weight: 600;
+  }
+
+  .dock-btn-gold:hover {
+    background: linear-gradient(135deg, rgba(230, 172, 54, 0.52), rgba(186, 52, 34, 0.52));
+  }
+
+  .dock-btn.is-active,
+  .dock-seg.is-active {
+    background: rgba(227, 186, 91, 0.28);
+    border-color: rgba(244, 210, 120, 0.65);
+    color: #ffe9aa;
+  }
+
+  .dock-select {
+    border-color: rgba(227, 186, 91, 0.24);
+    background: rgba(18, 20, 26, 0.9);
+    padding-right: 12px;
+  }
+
+  .btn-icon {
+    font-size: 0.85em;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    border: 0;
+  }
+
+  .fallback-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(8, 10, 14, 0.92);
+    padding: 20px;
+  }
+
+  .fallback-overlay[hidden] {
+    display: none;
+  }
+
+  .fallback-card {
+    max-width: 440px;
+    padding: 24px;
+    border-radius: 16px;
+    background: rgba(18, 20, 26, 0.95);
+    border: 1px solid rgba(227, 186, 91, 0.35);
+    text-align: center;
+  }
+
+  .fallback-card h2 {
+    margin: 0 0 10px;
+    color: #f2cf78;
+    font-size: 1.15rem;
+  }
+
+  .fallback-card p {
+    margin: 0 0 18px;
+    font-size: 0.9rem;
+    line-height: 1.6;
+    color: rgba(243, 236, 218, 0.84);
+  }
+
+  .fallback-actions {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  @media (max-width: 1260px) {
+    .hud-dock {
+      bottom: 58px;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .hud-top-right {
+      top: 56px;
+      right: 12px;
+    }
+    .hud-dock {
+      bottom: 56px;
+      padding: 6px 8px;
+    }
+    .dock-divider {
+      display: none;
+    }
+    .dock-btn,
+    .dock-seg,
+    .dock-select {
+      font-size: 0.72rem;
+      padding: 5px 8px;
+    }
+  }
+</style>

@@ -45,6 +45,7 @@ const PLAYS = {
     },
   },
   'qinride-kimi-k31-pro': { wait: 8, shots: [8, 16] },
+  'qinride-gemini-4-neon': { wait: 7, shots: [7, 14] },
   wordclock: { wait: 2, shots: [2], el: '#clock' }, // 汉字方阵卡片（真时间）
 };
 
