@@ -194,4 +194,5 @@ export const MODEL_CARDS: ModelCard[] = [
   { id: 'kimi-k31-pro', name: 'Kimi K3.1 Pro', vendor: 'Moonshot AI · 月之暗面', vendorMark: 'moonshot', date: '2026-12-04', href: '/tools/qinride-kimi-k31-pro/' },
   { id: 'glm-54', name: 'GLM-5.4', vendor: 'Z.ai · 智谱', vendorMark: 'zai', date: '2026-12-04', href: '/tools/qinride-glm-54/' },
   { id: 'gemini-4-neon', name: 'Gemini 4 Neon', vendor: 'Google · DeepMind', vendorMark: 'google', date: '2026-12-05', href: '/tools/qinride-gemini-4-neon/' },
+  { id: 'qwen4-35b-a3b', name: 'Qwen4-35B-A3B', vendor: 'Alibaba · 阿里', vendorMark: 'qwen', date: '2026-12-05', href: '/tools/qinride-qwen4-35b-a3b/' },
 ];

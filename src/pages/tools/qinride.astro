@@ -446,6 +446,22 @@ const jsonLd = [
         <path d="M50 14C52.6 35.8 64.2 47.4 86 50C64.2 52.6 52.6 64.2 50 86C47.4 64.2 35.8 52.6 14 50C35.8 47.4 47.4 35.8 50 14Z" fill="url(#gemini-g)"/>
       </svg>`;
     }
+    if (mark === 'qwen') {
+      return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="qwen-bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#4b3d8f"/><stop offset="0.55" stop-color="#2f2a6e"/><stop offset="1" stop-color="#141233"/>
+          </linearGradient>
+          <linearGradient id="qwen-g" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" stop-color="#7f6bff"/><stop offset="1" stop-color="#4fc3ff"/>
+          </linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="24" fill="url(#qwen-bg)"/>
+        <circle cx="46" cy="46" r="24" fill="none" stroke="url(#qwen-g)" stroke-width="7"/>
+        <path d="M56 56l16 16" stroke="url(#qwen-g)" stroke-width="8" stroke-linecap="round"/>
+        <path d="M70 18l3.2 8.3 8.3 3.2-8.3 3.2L70 41l-3.2-8.3-8.3-3.2 8.3-3.2z" fill="#e8e4ff"/>
+      </svg>`;
+    }
     return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2b251e"/><text x="50" y="68" text-anchor="middle" font-size="46" font-weight="700" fill="#c9a35a" font-family="serif">模</text></svg>`;
   }
 
