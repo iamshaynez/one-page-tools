@@ -6,3 +6,5 @@ dist/
 .video_agent/
 .zcode/
 __pycache__/
+.gen.html
+scripts/og/captures/

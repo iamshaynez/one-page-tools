@@ -20,7 +20,7 @@ const jsonLd: object[] = [
   faqLd(tool.seo?.faq),
 ].filter(Boolean);
 ---
-<Base title={title} description={description} keywords={tool.keywords} jsonLd={jsonLd}>
+<Base title={title} description={description} keywords={tool.keywords} ogImage={`/og/${tool.key}.png`} jsonLd={jsonLd}>
   <header class="shell-bar">
     <div class="wrap shell-bar__in">
       <a href="/" class="shell-back" aria-label="返回大厅">← <span class="shell-back__text">大厅</span></a>

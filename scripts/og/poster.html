@@ -1,0 +1,779 @@
+<!doctype html>
+<!--
+  OG 分享图母版（1200×630 / 玄墨展签风）
+  render.mjs 会把 src/data/tools.ts 注入为 __DATA__ 后另存 .gen.html，
+  再逐张元素截图到 public/og/{key}.png。
+  每件玩具的「展品画面」写在 <template data-motif="{key}"> 里；
+  纯视觉展品（3D/方阵）用 data-shot 引用 captures/ 里的真截图。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<!-- 本地字体：file:// 下 Google Fonts 的 4000 个子集永不加载完，fonts.ready 会卡死 -->
+<style>
+  :root {
+    --paper: #f1f1ef; --raised: #fafaf8; --sunken: #e8e8e4;
+    --ink: #141210; --soft: #45403b; --muted: #8a847c; --faint: #b8b2a8;
+    --line: #d9d5cd; --red: #ce1432; --gold: #b08a3e;
+    --serif: 'Songti SC', 'STSong', 'Noto Serif SC', serif;
+    --mono: 'SF Mono', Menlo, Consolas, monospace;
+    --sans: -apple-system, 'PingFang SC', 'Noto Sans SC', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #606060; font-family: var(--sans); }
+  .stage { display: flex; flex-direction: column; gap: 24px; padding: 24px; }
+
+  /* ---------- 展签画布 ---------- */
+  .poster {
+    position: relative; width: 1200px; height: 630px; flex: none;
+    background: var(--paper); color: var(--ink); overflow: hidden;
+  }
+  /* 纸纹：细噪点 + 左上淡淡光晕 */
+  .poster::before {
+    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  .frame { position: absolute; inset: 18px; border: 1.5px solid var(--ink); }
+  .frame::after { content: ''; position: absolute; inset: 5px; border: .5px solid var(--faint); }
+  /* 馆印 */
+  .stamp {
+    position: absolute; right: 34px; bottom: 30px; z-index: 3;
+    width: 44px; height: 44px; display: grid; place-items: center;
+    background: var(--red); color: #f7f2ea; border-radius: 6px;
+    font-family: var(--serif); font-size: 24px; font-weight: 700;
+    box-shadow: 0 1px 0 rgba(20,18,16,.15); transform: rotate(-3deg);
+  }
+  .meta {
+    position: absolute; left: 62px; right: 62px; top: 48px; z-index: 2;
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand__mark {
+    width: 26px; height: 26px; display: grid; place-items: center;
+    background: var(--ink); color: var(--paper); border-radius: 5px;
+    font-family: var(--serif); font-size: 15px; font-weight: 700;
+  }
+  .brand__mark i { position: relative; }
+  .brand__txt { font-family: var(--serif); font-size: 16px; letter-spacing: .42em; font-weight: 600; }
+  .brand__en { font-size: 10px; letter-spacing: .3em; color: var(--muted); margin-left: 4px; }
+  .cat { font-size: 13px; letter-spacing: .2em; color: var(--muted); }
+  .cat b { color: var(--red); font-weight: 600; margin-right: 10px; }
+
+  /* 左栏展签文字 */
+  .plaque { position: absolute; left: 62px; top: 132px; width: 500px; z-index: 2; }
+  .seal {
+    width: 84px; height: 84px; display: grid; place-items: center;
+    border: 2px solid var(--ink); border-radius: 8px; background: var(--raised);
+    font-family: var(--serif); font-size: 44px; font-weight: 700; color: var(--red);
+    box-shadow: 2px 2px 0 rgba(20,18,16,.08);
+  }
+  .plaque h1 { font-family: var(--serif); font-size: 54px; font-weight: 900; line-height: 1.22; margin-top: 22px; letter-spacing: .02em; }
+  .rule { margin-top: 18px; display: flex; align-items: center; gap: 8px; }
+  .rule i { width: 58px; height: 4px; background: var(--red); }
+  .rule s { width: 110px; height: 1px; background: var(--faint); text-decoration: none; }
+  .desc { margin-top: 16px; font-size: 19px; line-height: 1.85; color: var(--soft); max-width: 46ch; }
+  .chips { position: absolute; left: 62px; bottom: 52px; z-index: 2; display: flex; gap: 8px; align-items: center; }
+  .chip { font-size: 12.5px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); background: var(--raised); }
+  .url { font-family: var(--mono); font-size: 12.5px; color: var(--muted); margin-left: 6px; }
+  .url b { color: var(--soft); font-weight: 600; }
+
+  /* 右栏展品 */
+  .motif {
+    position: absolute; right: 62px; top: 118px; width: 500px; height: 442px; z-index: 2;
+    border: 1.5px solid var(--ink); background: var(--sunken); overflow: hidden;
+    box-shadow: 6px 6px 0 rgba(20,18,16,.07);
+  }
+  .motif--shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .motif svg { display: block; }
+
+  /* ---------- 馆藏总览（site） ---------- */
+  .site-hero { position: absolute; left: 62px; top: 118px; z-index: 2; }
+  .site-hero h1 { font-family: var(--serif); font-size: 76px; font-weight: 900; line-height: 1.3; }
+  .site-hero h1 em { font-style: normal; color: var(--red); }
+  .site-hero p { margin-top: 14px; font-size: 20px; color: var(--soft); letter-spacing: .06em; }
+  .icon-wall {
+    position: absolute; right: 62px; top: 92px; width: 430px; z-index: 2;
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px;
+  }
+  .icon-wall span {
+    aspect-ratio: 1; display: grid; place-items: center;
+    border: 1.5px solid var(--ink); border-radius: 8px; background: var(--raised);
+    font-family: var(--serif); font-size: 26px; font-weight: 700; color: var(--ink);
+  }
+  .icon-wall span:nth-child(7n+3) { color: var(--red); }
+  .icon-wall span:nth-child(3n+8) { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .icon-wall span.is-red { background: var(--red); color: #f7f2ea; border-color: var(--red); }
+
+  /* ---------- 各展品 SVG 内通用 ---------- */
+  .m-label { font-family: var(--sans); font-size: 11px; fill: var(--muted); letter-spacing: .12em; }
+  .m-mono { font-family: var(--mono); }
+  .m-serif { font-family: var(--serif); }
+</style>
+</head>
+<body>
+<div class="stage" id="stage"></div>
+
+<!-- ══════════ 展品画面（每件玩具一份） ══════════ -->
+
+<!-- 浅草观音寺抽签：签筒 + 斜出的签 -->
+<template data-motif="asakusa"><svg viewBox="0 0 500 442">
+  <defs><linearGradient id="tube" x1="0" x2="1"><stop offset="0" stop-color="#2a241f"/><stop offset=".5" stop-color="#453a30"/><stop offset="1" stop-color="#241f1a"/></linearGradient></defs>
+  <ellipse cx="250" cy="392" rx="150" ry="18" fill="#00000012"/>
+  <g>
+    <path d="M150 200 L170 380 Q172 396 250 396 Q328 396 330 380 L350 200 Z" fill="url(#tube)"/>
+    <rect x="143" y="182" width="214" height="26" rx="6" fill="#141210"/>
+    <rect x="143" y="182" width="214" height="26" rx="6" fill="none" stroke="#b08a3e" stroke-opacity=".55"/>
+    <text x="250" y="200" text-anchor="middle" font-family="serif" font-size="15" fill="#c9b48a" letter-spacing="14">观音灵签</text>
+    <g stroke="#e8ddc8" stroke-width="5" stroke-linecap="round">
+      <line x1="180" y1="214" x2="180" y2="372"/><line x1="215" y1="214" x2="215" y2="380"/><line x1="250" y1="214" x2="250" y2="376"/><line x1="285" y1="214" x2="285" y2="380"/><line x1="320" y1="214" x2="320" y2="372"/>
+    </g>
+    <g transform="rotate(-14 262 150)">
+      <rect x="258" y="60" width="13" height="180" rx="6" fill="#e8ddc8" stroke="#b8a67e"/>
+      <rect x="258" y="60" width="13" height="26" rx="6" fill="#ce1432"/>
+      <text x="264.5" y="150" text-anchor="middle" font-family="serif" font-size="13" fill="#5a4a32" transform="rotate(90 264.5 150)">第卅八签</text>
+    </g>
+  </g>
+  <g transform="rotate(6 392 330)">
+    <rect x="366" y="300" width="52" height="52" rx="6" fill="#ce1432"/>
+    <text x="392" y="340" text-anchor="middle" font-family="serif" font-size="34" font-weight="700" fill="#f7f2ea">吉</text>
+  </g>
+  <text x="26" y="36" class="m-label">摇一摇 · 落下一支签</text>
+</svg></template>
+
+<!-- 角色随机分配器：三张角色牌 -->
+<template data-motif="randomrole"><svg viewBox="0 0 500 442">
+  <ellipse cx="250" cy="396" rx="180" ry="14" fill="#00000010"/>
+  <g transform="translate(96 120) rotate(-10)">
+    <rect width="118" height="170" rx="10" fill="#141210"/><text x="59" y="104" text-anchor="middle" font-family="serif" font-size="52" fill="#f1f1ef">?</text>
+    <text x="59" y="140" text-anchor="middle" font-size="13" fill="#8a847c" letter-spacing="6">待分配</text>
+  </g>
+  <g transform="translate(190 96)">
+    <rect width="120" height="176" rx="10" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+    <rect x="30" y="20" width="60" height="60" rx="8" fill="none" stroke="#ce1432" stroke-width="2"/>
+    <text x="60" y="64" text-anchor="middle" font-family="serif" font-size="36" fill="#ce1432">预</text>
+    <text x="60" y="120" text-anchor="middle" font-family="serif" font-size="19" font-weight="600">预言家</text>
+    <text x="60" y="148" text-anchor="middle" font-size="11" fill="#8a847c" letter-spacing="3">每晚查验一人</text>
+  </g>
+  <g transform="translate(300 120) rotate(10)">
+    <rect width="118" height="170" rx="10" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+    <rect x="29" y="18" width="60" height="60" rx="8" fill="none" stroke="#141210" stroke-width="2"/>
+    <text x="59" y="62" text-anchor="middle" font-family="serif" font-size="36">巫</text>
+    <text x="59" y="116" text-anchor="middle" font-family="serif" font-size="18" font-weight="600">女巫</text>
+    <text x="59" y="144" text-anchor="middle" font-size="11" fill="#8a847c" letter-spacing="2">一瓶解药一瓶毒</text>
+  </g>
+  <text x="26" y="36" class="m-label">一键发牌 · 公平不重复</text>
+</svg></template>
+
+<!-- MBTI：四维倾向 + 类型 -->
+<template data-motif="mbti"><svg viewBox="0 0 500 442">
+  <g font-family="serif" font-size="17" font-weight="600" fill="#141210">
+    <text x="88" y="128" text-anchor="end">I</text><text x="412" y="128">E</text>
+    <text x="88" y="196" text-anchor="end">S</text><text x="412" y="196">N</text>
+    <text x="88" y="264" text-anchor="end">T</text><text x="412" y="264">F</text>
+    <text x="88" y="332" text-anchor="end">J</text><text x="412" y="332">P</text>
+  </g>
+  <g stroke="#d9d5cd" stroke-width="1.5">
+    <line x1="110" y1="122" x2="390" y2="122"/><line x1="110" y1="190" x2="390" y2="190"/>
+    <line x1="110" y1="258" x2="390" y2="258"/><line x1="110" y1="326" x2="390" y2="326"/>
+  </g>
+  <g fill="#fafaf8" stroke="#141210"><rect x="108" y="116" width="284" height="12" rx="6"/></g>
+  <g fill="#141210">
+    <rect x="108" y="116" width="96" height="12" rx="6" fill="#45403b"/>
+    <rect x="108" y="184" width="180" height="12" rx="6" fill="#45403b"/>
+    <rect x="108" y="252" width="216" height="12" rx="6" fill="#45403b"/>
+    <rect x="108" y="320" width="76" height="12" rx="6" fill="#45403b"/>
+  </g>
+  <g fill="#ce1432">
+    <circle cx="204" cy="122" r="9" stroke="#f1f1ef" stroke-width="2.5"/>
+    <circle cx="288" cy="190" r="9" stroke="#f1f1ef" stroke-width="2.5"/>
+    <circle cx="324" cy="258" r="9" stroke="#f1f1ef" stroke-width="2.5"/>
+    <circle cx="184" cy="326" r="9" stroke="#f1f1ef" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(180 366)">
+    <rect width="140" height="44" rx="8" fill="#141210"/>
+    <text x="70" y="30" text-anchor="middle" font-family="mono" font-size="22" font-weight="700" fill="#f1f1ef" letter-spacing="4">INFP</text>
+  </g>
+  <text x="340" y="396" font-size="13" fill="#8a847c" letter-spacing="4">十六型人格图鉴</text>
+  <text x="26" y="36" class="m-label">60 题迫选 · 四维倾向四档偏好</text>
+</svg></template>
+
+<!-- 九型人格：九柱图 -->
+<template data-motif="enneagram"><svg viewBox="0 0 500 442">
+  <g transform="translate(250 226)">
+    <circle r="150" fill="none" stroke="#141210" stroke-width="1.5"/>
+    <circle r="150" fill="#fafaf8"/>
+    <circle r="150" fill="none" stroke="#141210" stroke-width="1.5"/>
+    <polygon points="0,-150 129.9,75 -129.9,75" fill="none" stroke="#8a847c" stroke-width="1.2"/>
+    <polygon points="96.4,-114.9 51.3,141 147.7,26 -51.3,141 -147.7,-26 -96.4,-114.9" fill="none" stroke="#8a847c" stroke-width="1.2"/>
+    <g font-family="serif" font-size="19" font-weight="600" text-anchor="middle">
+      <g transform="rotate(0) translate(0 -172) rotate(0)"><text y="6" fill="#8a847c">9</text></g>
+      <g transform="rotate(40) translate(0 -172) rotate(-40)"><text y="6">1</text></g>
+      <g transform="rotate(80) translate(0 -172) rotate(-80)"><text y="6">2</text></g>
+      <g transform="rotate(120) translate(0 -172) rotate(-120)"><text y="6" fill="#ce1432" font-size="24">3</text></g>
+      <g transform="rotate(160) translate(0 -172) rotate(-160)"><text y="6">4</text></g>
+      <g transform="rotate(200) translate(0 -172) rotate(-200)"><text y="6">5</text></g>
+      <g transform="rotate(240) translate(0 -172) rotate(-240)"><text y="6">6</text></g>
+      <g transform="rotate(280) translate(0 -172) rotate(-280)"><text y="6">7</text></g>
+      <g transform="rotate(320) translate(0 -172) rotate(-320)"><text y="6">8</text></g>
+    </g>
+    <circle cx="129.9" cy="75" r="24" fill="#ce1432" opacity=".16"/>
+    <circle cx="129.9" cy="75" r="7" fill="#ce1432"/>
+    <text x="0" y="8" text-anchor="middle" font-family="serif" font-size="20" fill="#45403b" letter-spacing="6">成就型</text>
+  </g>
+  <text x="26" y="36" class="m-label">36 对迫选 · 主型与翼型</text>
+</svg></template>
+
+<!-- 贪食蛇 -->
+<template data-motif="snake"><svg viewBox="0 0 500 442">
+  <g transform="translate(46 66)">
+    <rect width="408" height="330" rx="12" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+    <g stroke="#e6e3dc" stroke-width="1">
+      <path d="M0 41H408M0 82H408M0 123H408M0 164H408M0 205H408M0 246H408M0 287H408"/>
+      <path d="M34 0V330M68 0V330M102 0V330M136 0V330M170 0V330M204 0V330M238 0V330M272 0V330M306 0V330M340 0V330M374 0V330"/>
+    </g>
+    <g>
+      <rect x="240" y="126" width="30" height="30" rx="7" fill="#45403b"/>
+      <rect x="208" y="126" width="30" height="30" rx="7" fill="#45403b"/>
+      <rect x="176" y="126" width="30" height="30" rx="7" fill="#45403b"/>
+      <rect x="176" y="158" width="30" height="30" rx="7" fill="#45403b"/>
+      <rect x="176" y="190" width="30" height="30" rx="7" fill="#45403b"/>
+      <rect x="144" y="190" width="30" height="30" rx="7" fill="#45403b"/>
+      <rect x="112" y="190" width="30" height="30" rx="7" fill="#45403b"/>
+      <rect x="272" y="126" width="32" height="32" rx="8" fill="#141210"/>
+      <circle cx="288" cy="136" r="2.4" fill="#f1f1ef"/><circle cx="296" cy="144" r="2.4" fill="#f1f1ef"/>
+    </g>
+    <circle cx="340" cy="62" r="11" fill="#ce1432"/><path d="M340 51 q-2 -8 -9 -9" stroke="#45403b" stroke-width="2.5" fill="none"/>
+    <rect x="304" y="304" width="90" height="16" fill="transparent"/>
+  </g>
+  <g transform="translate(300 22)">
+    <rect width="118" height="30" rx="15" fill="#141210"/>
+    <text x="59" y="20" text-anchor="middle" font-family="mono" font-size="14" fill="#f1f1ef">最高 27</text>
+  </g>
+  <text x="26" y="36" class="m-label">方向键 / 滑动 · 越吃越快</text>
+</svg></template>
+
+<!-- 扫雷 -->
+<template data-motif="mine"><svg viewBox="0 0 500 442">
+  <g transform="translate(140 116)">
+    <!-- 第0行：1 覆 1 覆 覆 -->
+    <rect x="0" y="0" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="20" y="27" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#45403b">1</text>
+    <rect x="40" y="0" width="40" height="40" rx="4" fill="#e8e8e4" stroke="#d9d5cd"/>
+    <rect x="80" y="0" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="100" y="27" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#45403b">1</text>
+    <rect x="120" y="0" width="40" height="40" rx="4" fill="#e8e8e4" stroke="#d9d5cd"/>
+    <rect x="160" y="0" width="40" height="40" rx="4" fill="#e8e8e4" stroke="#d9d5cd"/>
+    <!-- 第1行 -->
+    <rect x="0" y="40" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="20" y="67" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#45403b">2</text>
+    <rect x="40" y="40" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="60" y="67" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#b08a3e">2</text>
+    <rect x="80" y="40" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="100" y="67" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#45403b">1</text>
+    <rect x="120" y="40" width="40" height="40" rx="4" fill="#e8e8e4" stroke="#d9d5cd"/>
+    <rect x="160" y="40" width="40" height="40" rx="4" fill="#e8e8e4" stroke="#d9d5cd"/>
+    <!-- 第2行 -->
+    <rect x="0" y="80" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="20" y="107" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#ce1432">1</text>
+    <rect x="40" y="80" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="60" y="107" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#ce1432">3</text>
+    <rect x="80" y="80" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="100" y="107" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#b08a3e">2</text>
+    <rect x="120" y="80" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="140" y="107" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#45403b">1</text>
+    <rect x="160" y="80" width="40" height="40" rx="4" fill="#e8e8e4" stroke="#d9d5cd"/>
+    <!-- 第3行 -->
+    <rect x="0" y="120" width="40" height="40" rx="4" fill="#e8e8e4" stroke="#d9d5cd"/>
+    <rect x="40" y="120" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="60" y="147" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#45403b">1</text>
+    <rect x="80" y="120" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="100" y="147" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#45403b">1</text>
+    <rect x="120" y="120" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="140" y="147" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#b08a3e">2</text>
+    <rect x="160" y="120" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="180" y="147" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#ce1432">2</text>
+    <!-- 第4行 -->
+    <rect x="0" y="160" width="40" height="40" rx="4" fill="#e8e8e4" stroke="#d9d5cd"/>
+    <rect x="40" y="160" width="40" height="40" rx="4" fill="#e8e8e4" stroke="#d9d5cd"/>
+    <rect x="80" y="160" width="40" height="40" rx="4" fill="#e8e8e4" stroke="#d9d5cd"/>
+    <rect x="120" y="160" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="140" y="187" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#45403b">1</text>
+    <rect x="160" y="160" width="40" height="40" rx="4" fill="#fafaf8" stroke="#d9d5cd"/><text x="180" y="187" text-anchor="middle" font-family="mono" font-size="17" font-weight="700" fill="#45403b">1</text>
+    <!-- 插旗：第0行第1格 -->
+    <g transform="translate(40 0)">
+      <path d="M20 28 L20 6 M20 6 L34 12 L20 18" stroke="#ce1432" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+      <rect x="12" y="28" width="16" height="5" rx="2" fill="#141210"/>
+    </g>
+  </g>
+  <g transform="translate(392 88) rotate(12)"><circle r="13" fill="#141210"/><line x1="0" y1="-18" x2="0" y2="-11" stroke="#141210" stroke-width="3"/><line x1="-14" y1="8" x2="14" y2="-8" stroke="#141210" stroke-width="2" opacity=".35"/><circle cx="5" cy="-8" r="2.5" fill="#f1f1ef"/></g>
+  <g transform="translate(164 348)">
+    <rect width="78" height="30" rx="6" fill="#141210"/><circle cx="22" cy="15" r="7" fill="#f1f1ef"/><circle cx="25" cy="12" r="2" fill="#141210"/><text x="52" y="21" text-anchor="middle" font-family="mono" font-size="15" fill="#f1f1ef">010</text>
+  </g>
+  <g transform="translate(258 348)">
+    <rect width="78" height="30" rx="6" fill="#fafaf8" stroke="#141210"/><text x="39" y="21" text-anchor="middle" font-family="mono" font-size="15" fill="#141210">⏱ 041</text>
+  </g>
+  <text x="26" y="36" class="m-label">首击必安全 · 双击快开</text>
+</svg></template>
+
+<!-- Mermaid：代码 → 图 -->
+<template data-motif="mermaid"><svg viewBox="0 0 500 442">
+  <rect x="52" y="90" width="180" height="262" rx="10" fill="#141210"/>
+  <g font-family="mono" font-size="13">
+    <text x="72" y="126" fill="#8a8172">1</text><text x="94" y="126" fill="#ece7de">graph TD</text>
+    <text x="72" y="158" fill="#8a8172">2</text><text x="94" y="158" fill="#c9a35a">  A[开始]</text>
+    <text x="72" y="190" fill="#8a8172">3</text><text x="94" y="190" fill="#ece7de">  B{合法?}</text>
+    <text x="72" y="222" fill="#8a8172">4</text><text x="94" y="222" fill="#ece7de">  A--&gt;B</text>
+    <text x="72" y="254" fill="#8a8172">5</text><text x="94" y="254" fill="#e8384f">  B--是--&gt;C</text>
+    <text x="72" y="286" fill="#8a8172">6</text><text x="94" y="286" fill="#c9a35a">  C[导出]</text>
+  </g>
+  <path d="M244 221 h34 m-10 -7 l10 7 l-10 7" stroke="#ce1432" stroke-width="2.5" fill="none"/>
+  <g transform="translate(268 108)">
+    <rect x="30" y="0" width="130" height="44" rx="8" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+    <text x="95" y="28" text-anchor="middle" font-family="serif" font-size="17">开始</text>
+    <line x1="95" y1="44" x2="95" y2="86" stroke="#45403b" stroke-width="1.5" marker-end="url(#arr)"/>
+    <path d="M95 86 L145 116 L95 146 L45 116 Z" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+    <text x="95" y="122" text-anchor="middle" font-family="serif" font-size="15">合法?</text>
+    <line x1="95" y1="146" x2="95" y2="178" stroke="#45403b" stroke-width="1.5" marker-end="url(#arr)"/>
+    <rect x="30" y="180" width="130" height="44" rx="8" fill="#fafaf8" stroke="#ce1432" stroke-width="1.5"/>
+    <text x="95" y="208" text-anchor="middle" font-family="serif" font-size="17" fill="#ce1432">导出</text>
+  </g>
+  <defs><marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="none" stroke="#45403b" stroke-width="1.5"/></marker></defs>
+  <text x="26" y="36" class="m-label">左边写语法 · 右边出图</text>
+</svg></template>
+
+<!-- 牌局计分板 -->
+<template data-motif="score"><svg viewBox="0 0 500 442">
+  <rect x="66" y="86" width="368" height="252" rx="12" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+  <g font-family="serif" font-size="16" font-weight="600" text-anchor="middle">
+    <rect x="66" y="86" width="368" height="40" rx="12" fill="#e8e8e4"/><rect x="66" y="112" width="368" height="14" fill="#e8e8e4"/>
+    <text x="122" y="112">轮次</text><text x="218" y="112">阿明</text><text x="300" y="112">小红</text><text x="382" y="112">老王</text>
+  </g>
+  <g font-family="mono" font-size="15" text-anchor="middle" fill="#45403b">
+    <text x="122" y="158">1</text><text x="218" y="158">+8</text><text x="300" y="158">-4</text><text x="382" y="158">+12</text>
+    <text x="122" y="196">2</text><text x="218" y="196">-6</text><text x="300" y="196">+10</text><text x="382" y="196">-2</text>
+    <text x="122" y="234">3</text><text x="218" y="234">+14</text><text x="300" y="234">+6</text><text x="382" y="234">-8</text>
+  </g>
+  <line x1="82" y1="256" x2="418" y2="256" stroke="#d9d5cd"/>
+  <g font-family="serif" font-size="18" font-weight="700" text-anchor="middle">
+    <text x="122" y="292" fill="#8a847c" font-size="14">合计</text>
+    <text x="218" y="292">+16</text><text x="300" y="292" fill="#ce1432">+22</text><text x="382" y="292">+2</text>
+  </g>
+  <text x="250" y="382" text-anchor="middle" font-size="13" fill="#8a847c" letter-spacing="4">趋势一眼见胜负</text>
+  <polyline points="236,408 288,414 330,400 372,392" fill="none" stroke="#ce1432" stroke-width="2"/>
+  <text x="26" y="36" class="m-label">撤销重做 · 多局存档 · CSV</text>
+</svg></template>
+
+<!-- 字幕图片生成 -->
+<template data-motif="subtitle"><svg viewBox="0 0 500 442">
+  <rect x="52" y="70" width="396" height="302" rx="10" fill="#141210"/>
+  <g opacity=".9">
+    <circle cx="96" cy="120" r="1.2" fill="#f1f1ef" opacity=".3"/><circle cx="380" cy="104" r="1.2" fill="#f1f1ef" opacity=".3"/><circle cx="330" cy="330" r="1.2" fill="#f1f1ef" opacity=".3"/><circle cx="120" cy="300" r="1.2" fill="#f1f1ef" opacity=".3"/>
+  </g>
+  <g font-family="serif" text-anchor="middle">
+    <rect x="112" y="150" width="276" height="52" rx="4" fill="#00000088"/>
+    <text x="250" y="184" font-size="26" fill="#f1f1ef" letter-spacing="4">我命由我不由天</text>
+    <rect x="112" y="226" width="276" height="52" rx="4" fill="#00000088"/>
+    <text x="250" y="260" font-size="26" fill="#f1f1ef" letter-spacing="4">去你个鸟命</text>
+  </g>
+  <rect x="112" y="330" width="180" height="3" fill="#ce1432"/><rect x="112" y="330" width="276" height="3" fill="#3a352e"/>
+  <text x="26" y="36" class="m-label">多行台词 · 一张电影感长图</text>
+  <text x="250" y="412" text-anchor="middle" font-size="12" fill="#8a847c" letter-spacing="6">字体 · 颜色 · 行距 · 背景延伸 全可调</text>
+</svg></template>
+
+<!-- 周易铜钱卦 -->
+<template data-motif="yijing"><svg viewBox="0 0 500 442">
+  <g transform="translate(120 108)">
+    <g transform="translate(0 0)"><rect width="200" height="20" fill="#141210"/></g>
+    <g transform="translate(0 36)"><rect width="86" height="20" fill="#141210"/><rect x="114" width="86" height="20" fill="#141210"/></g>
+    <g transform="translate(0 72)"><rect width="200" height="20" fill="#141210"/></g>
+    <g transform="translate(0 108)">
+      <rect width="200" height="20" fill="#ce1432"/>
+      <circle cx="100" cy="10" r="14" fill="none" stroke="#f7f2ea" stroke-width="2"/><text x="100" y="16" text-anchor="middle" font-size="15" fill="#f7f2ea" font-family="serif">九</text>
+    </g>
+    <g transform="translate(0 144)"><rect width="200" height="20" fill="#141210"/></g>
+    <g transform="translate(0 180)"><rect width="200" height="20" fill="#141210"/></g>
+  </g>
+  <text x="120" y="356" font-size="13" fill="#8a847c" letter-spacing="5">上离下乾 · 火天大有 ○ 九三动</text>
+  <g transform="translate(368 150)">
+    <circle r="34" fill="#fafaf8" stroke="#141210" stroke-width="2"/><rect x="-9" y="-9" width="18" height="18" fill="#ce1432" transform="rotate(45 0 0)"/>
+    <text x="0" y="64" text-anchor="middle" font-size="12" fill="#8a847c">字 · 阳</text>
+  </g>
+  <g transform="translate(368 268)">
+    <circle r="34" fill="#fafaf8" stroke="#141210" stroke-width="2"/><rect x="-9" y="-9" width="18" height="18" fill="none" stroke="#141210" stroke-width="2" transform="rotate(45 0 0)"/>
+    <text x="0" y="64" text-anchor="middle" font-size="12" fill="#8a847c">花 · 阴</text>
+  </g>
+  <text x="26" y="36" class="m-label">三枚铜钱 · 摇六次成卦</text>
+</svg></template>
+
+<!-- 每日诗签 -->
+<template data-motif="poem"><svg viewBox="0 0 500 442">
+  <rect x="108" y="72" width="284" height="318" rx="6" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+  <g font-family="serif" font-size="30" fill="#141210">
+    <text x="352" y="132">空</text><text x="352" y="172">山</text><text x="352" y="212">新</text><text x="352" y="252">雨</text><text x="352" y="292">后</text>
+    <text x="290" y="132">天</text><text x="290" y="172">气</text><text x="290" y="212">晚</text><text x="290" y="252">来</text><text x="290" y="292">秋</text>
+    <text x="228" y="132">明</text><text x="228" y="172">月</text><text x="228" y="212">松</text><text x="228" y="252">间</text><text x="228" y="292">照</text>
+    <text x="166" y="132" fill="#8a847c">清</text><text x="166" y="172" fill="#8a847c">泉</text><text x="166" y="212" fill="#8a847c">石</text><text x="166" y="252" fill="#8a847c">上</text><text x="166" y="292" fill="#8a847c">流</text>
+  </g>
+  <g transform="translate(130 316) rotate(-4)">
+    <rect width="40" height="40" rx="4" fill="#ce1432"/><text x="20" y="30" text-anchor="middle" font-family="serif" font-size="22" font-weight="700" fill="#f7f2ea">詩</text>
+  </g>
+  <text x="26" y="36" class="m-label">一日一诗 · 按日期固定</text>
+  <text x="250" y="424" text-anchor="middle" font-size="12" fill="#8a847c" letter-spacing="6">王维《山居秋暝》 · 玄墨卡片可导出</text>
+</svg></template>
+
+<!-- 竖排文字器 -->
+<template data-motif="vertical"><svg viewBox="0 0 500 442">
+  <rect x="90" y="66" width="320" height="330" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+  <g font-family="serif" font-size="28">
+    <text x="368" y="120">桃</text><text x="368" y="162">花</text><text x="368" y="204">流</text><text x="368" y="246">水</text><text x="368" y="288">窅</text><text x="368" y="330">然</text><text x="368" y="372">去</text>
+    <text x="304" y="120">别</text><text x="304" y="162">有</text><text x="304" y="204">天</text><text x="304" y="246">地</text><text x="304" y="288">非</text><text x="304" y="330">人</text><text x="304" y="372">间</text>
+  </g>
+  <line x1="336" y1="90" x2="336" y2="380" stroke="#e6e3dc"/>
+  <g font-family="serif" font-size="28" fill="#ce1432">
+    <text x="240" y="120">李</text><text x="240" y="162">白</text>
+  </g>
+  <g font-family="serif" font-size="28" fill="#8a847c">
+    <text x="176" y="120">山</text><text x="176" y="162">中</text><text x="176" y="204">问</text><text x="176" y="246">答</text>
+  </g>
+  <line x1="272" y1="90" x2="272" y2="380" stroke="#e6e3dc"/><line x1="208" y1="90" x2="208" y2="380" stroke="#e6e3dc"/>
+  <g stroke="#b8b2a8" stroke-width="1"><path d="M78 54h24M78 54v24M422 54h-24M422 54v24M78 404h24M78 404v-24M422 404h-24M422 404v-24"/></g>
+  <text x="26" y="36" class="m-label">自右向左 · 古籍版式</text>
+</svg></template>
+
+<!-- 印章生成器 -->
+<template data-motif="seal"><svg viewBox="0 0 500 442">
+  <defs><filter id="rough"><feTurbulence baseFrequency=".06" numOctaves="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="5"/></filter></defs>
+  <g transform="translate(120 110)">
+    <rect width="200" height="200" rx="14" fill="#ce1432" filter="url(#rough)"/>
+    <g font-family="serif" font-size="76" font-weight="900" fill="#f7f2ea" text-anchor="middle">
+      <text x="100" y="88">王</text><text x="100" y="168">小</text>
+    </g>
+    <rect x="14" y="14" width="172" height="172" rx="8" fill="none" stroke="#f7f2ea" stroke-opacity=".4" stroke-width="2"/>
+  </g>
+  <g transform="translate(330 150) rotate(6)">
+    <rect width="120" height="120" rx="10" fill="#fafaf8" stroke="#ce1432" stroke-width="6" filter="url(#rough)"/>
+    <text x="60" y="86" text-anchor="middle" font-family="serif" font-size="64" font-weight="900" fill="#ce1432">印</text>
+  </g>
+  <text x="26" y="36" class="m-label">朱文 / 白文 · SVG 矢量导出</text>
+  <text x="250" y="382" text-anchor="middle" font-size="12.5" fill="#8a847c" letter-spacing="6">输入名字 · 得一方闲章</text>
+</svg></template>
+
+<!-- 聚会抽奖分组 -->
+<template data-motif="party"><svg viewBox="0 0 500 442">
+  <g transform="translate(190 218)">
+    <circle r="128" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+    <path d="M0 0 L-33 -90.1 A96 96 0 0 1 33 -90.1 Z" fill="#ce1432" opacity=".88"/>
+    <path d="M0 0 L33 90.1 A96 96 0 0 1 -33 90.1 Z" fill="#e8e8e4"/>
+    <path d="M0 0 L90.1 33 A96 96 0 0 1 90.1 -33 Z" fill="#e8e8e4"/>
+    <path d="M0 0 L-90.1 -33 A96 96 0 0 1 -90.1 33 Z" fill="#e8e8e4"/>
+    <g stroke="#141210" stroke-width="1">
+      <line x1="0" y1="0" x2="0" y2="-128"/><line x1="0" y1="0" x2="90.5" y2="-90.5"/><line x1="0" y1="0" x2="128" y2="0"/><line x1="0" y1="0" x2="90.5" y2="90.5"/>
+      <line x1="0" y1="0" x2="0" y2="128"/><line x1="0" y1="0" x2="-90.5" y2="90.5"/><line x1="0" y1="0" x2="-128" y2="0"/><line x1="0" y1="0" x2="-90.5" y2="-90.5"/>
+    </g>
+    <g font-size="13" text-anchor="middle" font-family="sans">
+      <text x="0" y="-64" fill="#f7f2ea">阿明</text>
+      <text x="60" y="-58">小红</text><text x="86" y="5">老王</text><text x="58" y="66">小赵</text>
+      <text x="0" y="70">阿花</text><text x="-60" y="66">阿强</text><text x="-88" y="5">小芳</text><text x="-62" y="-58">大军</text>
+    </g>
+    <circle r="20" fill="#141210"/><text y="6" text-anchor="middle" font-size="13" fill="#f1f1ef">开始</text>
+    <path d="M0 -148 L-11 -122 L11 -122 Z" fill="#ce1432"/>
+  </g>
+  <g font-family="sans" font-size="13">
+    <g transform="translate(356 130)"><rect width="86" height="34" rx="17" fill="#141210"/><text x="43" y="22" text-anchor="middle" fill="#f1f1ef">A 组 · 4人</text></g>
+    <g transform="translate(356 182)"><rect width="86" height="34" rx="17" fill="#fafaf8" stroke="#141210"/><text x="43" y="22" text-anchor="middle">B 组 · 4人</text></g>
+    <g transform="translate(356 234)"><rect width="86" height="34" rx="17" fill="#fafaf8" stroke="#141210"/><text x="43" y="22" text-anchor="middle">C 组 · 4人</text></g>
+  </g>
+  <text x="26" y="36" class="m-label">随机分组 · 幸运轮盘 · 名单记忆</text>
+</svg></template>
+
+<!-- 番茄钟 -->
+<template data-motif="pomodoro"><svg viewBox="0 0 500 442">
+  <g transform="translate(250 218)">
+    <circle r="140" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+    <g stroke="#d9d5cd">
+      <line y1="-140" y2="-128" transform="rotate(0)"/><line y1="-140" y2="-128" transform="rotate(30)"/><line y1="-140" y2="-128" transform="rotate(60)"/><line y1="-140" y2="-128" transform="rotate(90)"/><line y1="-140" y2="-128" transform="rotate(120)"/><line y1="-140" y2="-128" transform="rotate(150)"/><line y1="-140" y2="-128" transform="rotate(180)"/><line y1="-140" y2="-128" transform="rotate(210)"/><line y1="-140" y2="-128" transform="rotate(240)"/><line y1="-140" y2="-128" transform="rotate(270)"/><line y1="-140" y2="-128" transform="rotate(300)"/><line y1="-140" y2="-128" transform="rotate(330)"/>
+    </g>
+    <circle r="140" fill="none" stroke="#ce1432" stroke-width="7" stroke-dasharray="616 264" stroke-linecap="round" transform="rotate(-90)"/>
+    <text y="14" text-anchor="middle" font-family="mono" font-size="46" font-weight="700" fill="#141210">18:24</text>
+    <text y="52" text-anchor="middle" font-size="14" fill="#8a847c" letter-spacing="6">专注中</text>
+  </g>
+  <g transform="translate(206 388)">
+    <rect width="88" height="32" rx="16" fill="#141210"/>
+    <circle cx="24" cy="16" r="7" fill="#ce1432"/><text x="56" y="21" text-anchor="middle" font-size="14" fill="#f1f1ef">今日 ×4</text>
+  </g>
+  <text x="26" y="36" class="m-label">25 分钟专注 · 5 分钟歇</text>
+</svg></template>
+
+<!-- JSON 工具台 -->
+<template data-motif="json"><svg viewBox="0 0 500 442">
+  <rect x="66" y="86" width="368" height="270" rx="10" fill="#141210"/>
+  <circle cx="90" cy="108" r="5" fill="#e8384f"/><circle cx="110" cy="108" r="5" fill="#c9a35a"/><circle cx="130" cy="108" r="5" fill="#6a635a"/>
+  <g font-family="mono" font-size="14.5">
+    <text x="90" y="146" fill="#8a8172">1  </text><text x="112" y="146" fill="#ece7de">{</text>
+    <text x="90" y="176" fill="#8a8172">2  </text><text x="112" y="176" fill="#c9a35a">"name"</text><text x="178" y="176" fill="#8a8172">:</text><text x="192" y="176" fill="#ece7de">"玩具展馆"</text><text x="288" y="176" fill="#8a8172">,</text>
+    <text x="90" y="206" fill="#8a8172">3  </text><text x="112" y="206" fill="#c9a35a">"tools"</text><text x="176" y="206" fill="#8a8172">:</text><text x="190" y="206" fill="#e8384f">32</text><text x="212" y="206" fill="#8a8172">,</text>
+    <text x="90" y="236" fill="#8a8172">4  </text><text x="112" y="236" fill="#c9a35a">"free"</text><text x="170" y="236" fill="#8a8172">:</text><text x="184" y="236" fill="#e8384f">true</text><text x="218" y="236" fill="#8a8172">,</text>
+    <text x="90" y="266" fill="#8a8172">5  </text><text x="112" y="266" fill="#c9a35a">"ads"</text><text x="158" y="266" fill="#8a8172">:</text><text x="172" y="266" fill="#e8384f">null</text>
+    <text x="90" y="296" fill="#8a8172">6  </text><text x="112" y="296" fill="#ece7de">}</text>
+  </g>
+  <g transform="translate(286 316)">
+    <rect width="120" height="30" rx="15" fill="#2a251f"/><text x="60" y="20" text-anchor="middle" font-size="13" fill="#ece7de">✓ 有效 · 已格式化</text>
+  </g>
+  <text x="26" y="36" class="m-label">格式化 · 压缩 · 校验 · YAML 互转</text>
+</svg></template>
+
+<!-- 正则测试器 -->
+<template data-motif="regex"><svg viewBox="0 0 500 442">
+  <rect x="66" y="90" width="368" height="52" rx="8" fill="#141210"/>
+  <text x="86" y="124" font-family="mono" font-size="18" fill="#ece7de">^\d{4}<tspan fill="#e8384f">(-\d{2})</tspan><tspan fill="#c9a35a">?$</tspan></text>
+  <text x="428" y="116" font-family="mono" font-size="13" fill="#8a8172">igm</text>
+  <rect x="66" y="162" width="368" height="140" rx="8" fill="#fafaf8" stroke="#d9d5cd"/>
+  <text x="86" y="206" font-family="mono" font-size="16" fill="#45403b">下单日期 <tspan fill="#141210" font-weight="700" text-decoration="underline" text-decoration-color="#ce1432">2026-12-05</tspan>，</text>
+  <text x="86" y="238" font-family="mono" font-size="16" fill="#45403b">发票号 <tspan fill="#141210" font-weight="700" text-decoration="underline" text-decoration-color="#ce1432">2026-03</tspan> 见附件。</text>
+  <text x="86" y="278" font-family="mono" font-size="13" fill="#8a847c">2 个匹配 · 组捕获 2</text>
+  <g transform="translate(56 330)" font-size="13">
+    <rect width="136" height="32" rx="16" fill="#fafaf8" stroke="#141210"/><text x="68" y="21" text-anchor="middle" font-family="mono">邮箱 ✓</text>
+    <g transform="translate(148 0)"><rect width="136" height="32" rx="16" fill="#fafaf8" stroke="#141210"/><text x="68" y="21" text-anchor="middle" font-family="mono">手机号 ✓</text></g>
+    <g transform="translate(296 0)"><rect width="136" height="32" rx="16" fill="#fafaf8" stroke="#141210"/><text x="68" y="21" text-anchor="middle" font-family="mono">URL ✓</text></g>
+  </g>
+  <text x="26" y="36" class="m-label">实时高亮 · 分组捕获 · 速查表</text>
+</svg></template>
+
+<!-- Cron 解释器 -->
+<template data-motif="cron"><svg viewBox="0 0 500 442">
+  <rect x="66" y="92" width="368" height="52" rx="8" fill="#141210"/>
+  <g font-family="mono" font-size="20" fill="#ece7de" text-anchor="middle">
+    <text x="140" y="126">30</text><text x="200" y="126" fill="#e8384f">8</text><text x="258" y="126">*</text><text x="316" y="126">*</text><text x="374" y="126" fill="#c9a35a">1-5</text>
+  </g>
+  <g font-size="11" fill="#8a847c" text-anchor="middle">
+    <text x="140" y="164">分</text><text x="200" y="164">时</text><text x="258" y="164">日</text><text x="316" y="164">月</text><text x="374" y="164">周</text>
+  </g>
+  <path d="M250 186 v20 m-7 -8 l7 8 l7 -8" stroke="#ce1432" stroke-width="2.5" fill="none"/>
+  <rect x="130" y="216" width="240" height="40" rx="8" fill="#fafaf8" stroke="#ce1432" stroke-width="1.5"/>
+  <text x="250" y="243" text-anchor="middle" font-family="serif" font-size="19" font-weight="600">每个工作日 · 早上 8:30</text>
+  <g font-family="mono" font-size="15" fill="#45403b">
+    <text x="96" y="300">下次<tspan fill="#141210" font-weight="700"> 12/07 周一 08:30</tspan></text>
+    <text x="96" y="334">随后 12/08 周二 08:30</text>
+    <text x="96" y="368">随后 12/09 周三 08:30</text>
+  </g>
+  <text x="26" y="36" class="m-label">译成人话 · 未来十次触发</text>
+</svg></template>
+
+<!-- 时间戳工具 -->
+<template data-motif="timestamp"><svg viewBox="0 0 500 442">
+  <rect x="66" y="96" width="368" height="66" rx="10" fill="#141210"/>
+  <text x="250" y="146" text-anchor="middle" font-family="mono" font-size="28" fill="#ece7de" letter-spacing="1">1764913020000</text>
+  <text x="86" y="112" font-size="10" fill="#8a8172" letter-spacing="2">MILLISECONDS</text>
+  <g transform="translate(250 190)" stroke="#ce1432" stroke-width="2.5" fill="none">
+    <path d="M-28 -10 h44 m-9 -7 l9 7 l-9 7"/>
+    <path d="M28 16 h-44 m9 -7 l-9 7 l9 7"/>
+  </g>
+  <rect x="66" y="226" width="368" height="66" rx="10" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+  <text x="250" y="274" text-anchor="middle" font-family="mono" font-size="26" fill="#141210">2026-12-05 11:37:00</text>
+  <text x="86" y="244" font-size="10" fill="#8a847c" letter-spacing="2">LOCAL TIME</text>
+  <g font-size="13" fill="#8a847c">
+    <text x="110" y="336">十位 = 秒</text><text x="230" y="336">十三位 = 毫秒</text><text x="360" y="336">自动识别</text>
+  </g>
+  <text x="110" y="366" font-size="14" fill="#45403b">「明天早上八点」→ 也能直接解析</text>
+  <text x="26" y="36" class="m-label">毫秒秒级互转 · 当前时间常显</text>
+</svg></template>
+
+<!-- 密码与 UUID -->
+<template data-motif="password"><svg viewBox="0 0 500 442">
+  <g transform="translate(66 100)">
+    <rect width="368" height="46" rx="8" fill="#fafaf8" stroke="#d9d5cd"/>
+    <text x="20" y="30" font-family="mono" font-size="16" fill="#141210" letter-spacing="2">kX9#mQ2$vL7@pR4z</text>
+    <rect x="304" y="8" width="52" height="30" rx="15" fill="#141210"/><text x="330" y="28" text-anchor="middle" font-size="12" fill="#f1f1ef">复制</text>
+  </g>
+  <g transform="translate(66 162)">
+    <rect width="368" height="46" rx="8" fill="#fafaf8" stroke="#d9d5cd"/>
+    <text x="20" y="30" font-family="mono" font-size="16" fill="#141210" letter-spacing="2">fE5!nT8&amp;wJ1*hY6b</text>
+    <rect x="304" y="8" width="52" height="30" rx="15" fill="#141210"/><text x="330" y="28" text-anchor="middle" font-size="12" fill="#f1f1ef">复制</text>
+  </g>
+  <g transform="translate(66 224)">
+    <rect width="368" height="46" rx="8" fill="#fafaf8" stroke="#d9d5cd"/>
+    <text x="20" y="30" font-family="mono" font-size="15" fill="#45403b">550e8400-e29b-41d4-a716-446655440000</text>
+    <text x="360" y="41" text-anchor="end" font-size="10" fill="#8a847c" letter-spacing="1">UUID v4</text>
+  </g>
+  <g transform="translate(66 300)" font-size="13" fill="#8a847c">
+    <rect x="0" y="-12" width="7" height="7" fill="#ce1432"/><text x="18" y="-4">16 位以上 · 大小写数字符号</text>
+    <rect x="0" y="16" width="7" height="7" fill="#ce1432"/><text x="18" y="24">本地随机 · 不上传 · 不存储</text>
+  </g>
+  <text x="26" y="36" class="m-label">批量强密码 · UUID v4</text>
+</svg></template>
+
+<!-- 2048 -->
+<template data-motif="g2048"><svg viewBox="0 0 500 442">
+  <g transform="translate(106 66)">
+    <rect width="288" height="288" rx="10" fill="#e8e8e4"/>
+    <g font-family="mono" font-weight="700" text-anchor="middle">
+      <rect x="12" y="12" width="62" height="62" rx="6" fill="#fafaf8"/><text x="43" y="52" font-size="22" fill="#45403b">2</text>
+      <rect x="84" y="12" width="62" height="62" rx="6" fill="#fafaf8"/><text x="115" y="52" font-size="22" fill="#45403b">4</text>
+      <rect x="12" y="84" width="62" height="62" rx="6" fill="#e0d6c0"/><text x="43" y="124" font-size="22" fill="#45403b">8</text>
+      <rect x="156" y="12" width="62" height="62" rx="6" fill="#d9c79b"/><text x="187" y="52" font-size="22" fill="#45403b">16</text>
+      <rect x="228" y="84" width="62" height="62" rx="6" fill="#c9a35a"/><text x="259" y="124" font-size="22" fill="#fafaf8">64</text>
+      <rect x="84" y="84" width="62" height="62" rx="6" fill="#b08a3e"/><text x="115" y="124" font-size="22" fill="#fafaf8">32</text>
+      <rect x="156" y="84" width="62" height="62" rx="6" fill="#a0552e"/><text x="187" y="124" font-size="20" fill="#fafaf8">256</text>
+      <rect x="84" y="156" width="62" height="62" rx="6" fill="#8a3a26"/><text x="115" y="196" font-size="20" fill="#fafaf8">512</text>
+      <rect x="156" y="156" width="62" height="62" rx="6" fill="#ce1432"/><text x="187" y="196" font-size="19" fill="#f7f2ea">1024</text>
+      <rect x="228" y="156" width="62" height="62" rx="6" fill="#141210"/><text x="259" y="196" font-size="18" fill="#f1f1ef">2048</text>
+      <rect x="156" y="228" width="62" height="62" rx="6" fill="#fafaf8"/><text x="187" y="268" font-size="22" fill="#45403b">4</text>
+      <rect x="228" y="228" width="62" height="62" rx="6" fill="#fafaf8"/><text x="259" y="268" font-size="22" fill="#45403b">2</text>
+    </g>
+  </g>
+  <g transform="translate(300 30)">
+    <rect width="128" height="30" rx="15" fill="#141210"/><text x="64" y="20" text-anchor="middle" font-family="mono" font-size="13" fill="#f1f1ef">最高 21384</text>
+  </g>
+  <text x="26" y="36" class="m-label">方向键 / 滑动 · 合出 2048</text>
+</svg></template>
+
+<!-- 猜数字 1A2B -->
+<template data-motif="bulls"><svg viewBox="0 0 500 442">
+  <g transform="translate(96 96)" font-family="mono" font-size="19">
+    <g><text x="0" y="0" fill="#141210">5 0 1 2</text><g transform="translate(140 -14)"><rect width="46" height="24" rx="12" fill="#ce1432"/><text x="23" y="17" text-anchor="middle" font-size="13" fill="#f7f2ea">1A</text><rect x="54" width="46" height="24" rx="12" fill="#fafaf8" stroke="#141210"/><text x="77" y="17" text-anchor="middle" font-size="13">2B</text></g></g>
+    <g transform="translate(0 56)"><text fill="#141210">3 8 4 7</text><g transform="translate(140 -14)"><rect width="46" height="24" rx="12" fill="#fafaf8" stroke="#141210"/><text x="23" y="17" text-anchor="middle" font-size="13">0A</text><rect x="54" width="46" height="24" rx="12" fill="#fafaf8" stroke="#141210"/><text x="77" y="17" text-anchor="middle" font-size="13">2B</text></g></g>
+    <g transform="translate(0 112)"><text fill="#141210">3 8 6 0</text><g transform="translate(140 -14)"><rect width="46" height="24" rx="12" fill="#ce1432"/><text x="23" y="17" text-anchor="middle" font-size="13" fill="#f7f2ea">2A</text><rect x="54" width="46" height="24" rx="12" fill="#fafaf8" stroke="#141210"/><text x="77" y="17" text-anchor="middle" font-size="13">0B</text></g></g>
+    <g transform="translate(0 168)"><text fill="#141210">3 8 6 4</text><g transform="translate(140 -14)"><rect width="150" height="24" rx="12" fill="#141210"/><text x="75" y="17" text-anchor="middle" font-size="13" fill="#f1f1ef">4A0B ✓ 命中</text></g></g>
+  </g>
+  <line x1="96" y1="316" x2="404" y2="316" stroke="#d9d5cd"/>
+  <text x="96" y="360" font-family="mono" font-size="17" fill="#8a847c" letter-spacing="8">? ? ? ?</text>
+  <text x="230" y="360" font-size="13" fill="#8a847c">四位不重复 · 五步内命中是修行</text>
+  <text x="26" y="36" class="m-label">A 数字位置都对 · B 数字对位置错</text>
+</svg></template>
+
+<!-- 今晚吃什么轮盘 -->
+<template data-motif="wheel"><svg viewBox="0 0 500 442">
+  <g transform="translate(250 232)">
+    <circle r="146" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/>
+    <g stroke="#141210">
+      <line x1="0" y1="0" x2="0" y2="-146" transform="rotate(0)"/><line x1="0" y1="0" x2="0" y2="-146" transform="rotate(51)"/>
+      <line x1="0" y1="0" x2="0" y2="-146" transform="rotate(103)"/><line x1="0" y1="0" x2="0" y2="-146" transform="rotate(154)"/>
+      <line x1="0" y1="0" x2="0" y2="-146" transform="rotate(206)"/><line x1="0" y1="0" x2="0" y2="-146" transform="rotate(257)"/>
+      <line x1="0" y1="0" x2="0" y2="-146" transform="rotate(309)"/>
+    </g>
+    <path d="M0 0 L146 0 A146 146 0 0 1 45 138 Z" fill="#ce1432" opacity=".9" transform="rotate(-25)"/>
+    <g font-family="serif" font-size="17" text-anchor="middle">
+      <text x="0" y="-104">面条</text>
+      <text x="96" y="-58">火锅</text>
+      <text x="110" y="66" fill="#f7f2ea">烧烤</text>
+      <text x="0" y="116">饺子</text>
+      <text x="-96" y="66">麻辣烫</text>
+      <text x="-96" y="-58">拉面</text>
+    </g>
+    <circle r="26" fill="#141210"/><text y="6" text-anchor="middle" font-size="15" fill="#f1f1ef">开始</text>
+    <path d="M0 -170 L-13 -140 L13 -140 Z" fill="#ce1432"/>
+  </g>
+  <text x="26" y="36" class="m-label">让命运替你决定午饭</text>
+</svg></template>
+
+<!-- 白噪音小屋 -->
+<template data-motif="noise"><svg viewBox="0 0 500 442">
+  <g transform="translate(250 150)">
+    <g fill="#141210">
+      <rect x="-180" y="-14" width="7" height="28" rx="3.5" opacity=".25"/><rect x="-160" y="-26" width="7" height="52" rx="3.5" opacity=".45"/><rect x="-140" y="-38" width="7" height="76" rx="3.5" opacity=".7"/><rect x="-120" y="-24" width="7" height="48" rx="3.5" opacity=".4"/><rect x="-100" y="-44" width="7" height="88" rx="3.5" opacity=".85"/><rect x="-80" y="-30" width="7" height="60" rx="3.5" opacity=".5"/><rect x="-60" y="-52" width="7" height="104" rx="3.5"/><rect x="-40" y="-34" width="7" height="68" rx="3.5" opacity=".6"/><rect x="-20" y="-46" width="7" height="92" rx="3.5" opacity=".8"/><rect x="0" y="-56" width="7" height="112" rx="3.5"/><rect x="20" y="-40" width="7" height="80" rx="3.5" opacity=".65"/><rect x="40" y="-50" width="7" height="100" rx="3.5" opacity=".9"/><rect x="60" y="-28" width="7" height="56" rx="3.5" opacity=".45"/><rect x="80" y="-42" width="7" height="84" rx="3.5" opacity=".75"/><rect x="100" y="-32" width="7" height="64" rx="3.5" opacity=".55"/><rect x="120" y="-20" width="7" height="40" rx="3.5" opacity=".35"/><rect x="140" y="-34" width="7" height="68" rx="3.5" opacity=".6"/><rect x="160" y="-18" width="7" height="36" rx="3.5" opacity=".3"/><rect x="180" y="-10" width="7" height="20" rx="3.5" opacity=".2"/>
+    </g>
+    <circle cx="0" cy="0" r="7" fill="#ce1432"/>
+  </g>
+  <g font-family="sans" font-size="14">
+    <g transform="translate(80 288)">
+      <rect width="100" height="52" rx="10" fill="#fafaf8" stroke="#141210"/><text x="50" y="24" text-anchor="middle" font-family="serif" font-size="17">雨声</text>
+      <rect x="16" y="34" width="68" height="3" rx="1.5" fill="#d9d5cd"/><rect x="16" y="34" width="44" height="3" rx="1.5" fill="#ce1432"/><circle cx="60" cy="35.5" r="6" fill="#141210"/>
+    </g>
+    <g transform="translate(200 288)">
+      <rect width="100" height="52" rx="10" fill="#fafaf8" stroke="#141210"/><text x="50" y="24" text-anchor="middle" font-family="serif" font-size="17">篝火</text>
+      <rect x="16" y="34" width="68" height="3" rx="1.5" fill="#d9d5cd"/><rect x="16" y="34" width="28" height="3" rx="1.5" fill="#ce1432"/><circle cx="44" cy="35.5" r="6" fill="#141210"/>
+    </g>
+    <g transform="translate(320 288)">
+      <rect width="100" height="52" rx="10" fill="#fafaf8" stroke="#141210"/><text x="50" y="24" text-anchor="middle" font-family="serif" font-size="17">风</text>
+      <rect x="16" y="34" width="68" height="3" rx="1.5" fill="#d9d5cd"/><rect x="16" y="34" width="56" height="3" rx="1.5" fill="#ce1432"/><circle cx="72" cy="35.5" r="6" fill="#141210"/>
+    </g>
+  </g>
+  <text x="26" y="36" class="m-label">Web Audio 纯合成 · 零素材离线</text>
+</svg></template>
+
+<!-- 五子棋 -->
+<template data-motif="gomoku"><svg viewBox="0 0 500 442">
+  <g transform="translate(104 60)" stroke="#45403b" stroke-width="1">
+    <rect width="292" height="292" fill="#e2cba3" stroke="#141210" stroke-width="1.5"/>
+    <g>
+      <path d="M0 32.4H292M0 64.9H292M0 97.3H292M0 129.8H292M0 162.2H292M0 194.7H292M0 227.1H292M0 259.6H292" stroke="#14121088"/>
+      <path d="M32.4 0V292M64.9 0V292M97.3 0V292M129.8 0V292M162.2 0V292M194.7 0V292M227.1 0V292M259.6 0V292" stroke="#14121088"/>
+    </g>
+    <g fill="#141210">
+      <circle cx="129.8" cy="97.3" r="13"/><circle cx="162.2" cy="97.3" r="13"/><circle cx="194.7" cy="97.3" r="13"/><circle cx="194.7" cy="129.8" r="13"/><circle cx="97.3" cy="129.8" r="13"/><circle cx="129.8" cy="162.2" r="13"/><circle cx="64.9" cy="194.7" r="13"/>
+    </g>
+    <g fill="#fafaf8" stroke="#141210" stroke-width="1.5">
+      <circle cx="129.8" cy="129.8" r="13"/><circle cx="162.2" cy="162.2" r="13"/><circle cx="129.8" cy="227.1" r="13"/><circle cx="227.1" cy="64.9" r="13"/><circle cx="64.9" cy="162.2" r="13"/>
+    </g>
+    <line x1="97.3" y1="129.8" x2="194.7" y2="97.3" stroke="#ce1432" stroke-width="3"/>
+    <circle cx="97.3" cy="129.8" r="17" fill="none" stroke="#ce1432" stroke-width="2"/><circle cx="194.7" cy="97.3" r="17" fill="none" stroke="#ce1432" stroke-width="2"/>
+  </g>
+  <text x="26" y="36" class="m-label">黑先白后 · 五连即胜</text>
+  <text x="250" y="404" text-anchor="middle" font-size="12.5" fill="#8a847c" letter-spacing="5">本地双人 · 或挑战入门 AI · 落子无悔</text>
+</svg></template>
+
+<!-- 24 点扑克 -->
+<template data-motif="twentyfour"><svg viewBox="0 0 500 442">
+  <g font-family="serif" font-size="30" font-weight="700">
+    <g transform="translate(86 92) rotate(-6)"><rect width="94" height="132" rx="10" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/><text x="14" y="36" fill="#141210">3</text><text x="14" y="72" fill="#141210">♠</text></g>
+    <g transform="translate(160 84) rotate(-2)"><rect width="94" height="132" rx="10" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/><text x="14" y="36" fill="#ce1432">3</text><text x="14" y="72" fill="#ce1432">♥</text></g>
+    <g transform="translate(234 84) rotate(3)"><rect width="94" height="132" rx="10" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/><text x="14" y="36" fill="#ce1432">8</text><text x="14" y="72" fill="#ce1432">♦</text></g>
+    <g transform="translate(308 92) rotate(8)"><rect width="94" height="132" rx="10" fill="#fafaf8" stroke="#141210" stroke-width="1.5"/><text x="14" y="36" fill="#141210">8</text><text x="14" y="72" fill="#141210">♣</text></g>
+  </g>
+  <text x="250" y="316" text-anchor="middle" font-family="serif" font-size="64" font-weight="900" fill="#ce1432">= 24</text>
+  <text x="250" y="366" text-anchor="middle" font-family="mono" font-size="17" fill="#45403b">8 ÷ (3 − 8 ÷ 3) = 24</text>
+  <text x="26" y="36" class="m-label">加减乘除 · 内置分数求解器</text>
+</svg></template>
+
+<script type="module">
+  // 渲染：把 __DATA__（render.mjs 注入）展开成一张张展签
+  const CATS = { classic: '经典玩具', create: '创作工坊', dev: '开发者工具', play: '趣味游戏' };
+  const CHIPS = ['免费', '本地运行', '无广告'];
+  const stage = document.getElementById('stage');
+  const tpl = (key) => document.querySelector(`template[data-motif="${key}"]`);
+  // 真截图展品：captures/ 文件 + 取景（scale=放大倍数，ox/oy=焦点位置百分比）
+  const SHOTS = {
+    cosmos:          { zoom: 1.45, ox: 40, oy: 42 },
+    endtime:         { zoom: 1.3,  ox: 50, oy: 58 },
+    centurion:       { zoom: 1.55, ox: 42, oy: 46 },
+    'forest-god':    { zoom: 1.9,  ox: 46, oy: 46 },
+    qinride:         { zoom: 1.28, ox: 50, oy: 40 },
+    'qinride-glm-54':{ zoom: 3.1,  ox: 50, oy: 52 },
+    'qinride-kimi-k31-pro': { zoom: 1.6, ox: 50, oy: 50 },
+    wordclock:       { zoom: 1.0,  ox: 50, oy: 50 },
+  };
+
+  for (const t of window.__DATA__) {
+    const el = document.createElement('section');
+    el.className = 'poster'; el.dataset.poster = t.key;
+    const shot = SHOTS[t.key];
+    let motifHtml;
+    if (shot) {
+      motifHtml = `<div class="motif motif--shot"><img src="captures/${t.key}.png" style="transform:scale(${shot.zoom});transform-origin:${shot.ox}% ${shot.oy}%" alt=""/></div>`;
+    } else if (tpl(t.key)) {
+      motifHtml = `<div class="motif">${tpl(t.key).innerHTML}</div>`;
+    } else {
+      motifHtml = `<div class="motif"></div>`;
+    }
+    const icon = t.key === 'site' ? '' : `<div class="seal">${t.icon}</div>`;
+    const name = t.key === 'site' ? '玩具展馆' : t.name;
+    const w = [...name].reduce((a, ch) => a + (/[\u2E80-\u9FFF\uF900-\uFAFF]/.test(ch) ? 1 : 0.62), 0);
+    const h1Style = w > 9.5 ? 'font-size:38px' : w > 7.2 ? 'font-size:44px' : '';
+    const cat = t.key === 'site' ? `<span class="cat"><b>玄墨</b>ONE-PAGE TOYS</span>` : `<span class="cat"><b>${CATS[t.category]}</b>自 ${t.since}</span>`;
+    el.innerHTML = `
+      <div class="frame"></div>
+      <div class="meta">
+        <div class="brand"><span class="brand__mark"><i>玩</i></span><span class="brand__txt">玩具展馆</span><span class="brand__en">TOYS PAVILION</span></div>
+        ${cat}
+      </div>
+      ${t.key === 'site' ? `
+        <div class="site-hero">
+          <h1>一个网页的<br/>玩具大集合<em>。</em></h1>
+          <p>${t.count} 件单页玩具 · 喜欢一件，做一件</p>
+        </div>
+        <div class="icon-wall">${t.icons.map((c, i) => `<span class="${i === 11 ? 'is-red' : ''}">${c}</span>`).join('')}</div>
+        <div class="chips"><span class="chip">免费</span><span class="chip">无广告</span><span class="chip">PWA 离线</span><span class="url"><b>toys.xiaowenz.com</b></span></div>
+      ` : `
+        <div class="plaque">
+          ${icon}
+          <h1${h1Style ? ` style="${h1Style}"` : ''}>${name}</h1>
+          <div class="rule"><i></i><s></s></div>
+          <p class="desc">${t.ogDesc || t.desc}</p>
+        </div>
+        ${motifHtml}
+        <div class="chips">${CHIPS.map((c) => `<span class="chip">${c}</span>`).join('')}<span class="url"><b>toys.xiaowenz.com</b>/tools/${t.key}/</span></div>
+      `}
+      <div class="stamp">馆</div>
+    `;
+    stage.appendChild(el);
+  }
+  document.fonts.ready.then(() => { window.__POSTERS_READY__ = true; });
+</script>
+</body>
+</html>

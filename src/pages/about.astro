@@ -14,7 +14,7 @@ const jsonLd = [{
   url: new URL(Astro.url.pathname, Astro.site).href,
 }];
 ---
-<Base title={title} description={description} keywords={keywords} jsonLd={jsonLd}>
+<Base title={title} description={description} keywords={keywords} ogImage="/og/site.png" jsonLd={jsonLd}>
   <main class="wrap about">
     <a href="/" class="muted">← 返回大厅</a>
     <h1 style="margin: 24px 0 8px;">每个玩具，<br />都始于一次喜欢<span class="red">。</span></h1>
