@@ -530,6 +530,22 @@ const jsonLd = [
         <rect x="86" y="52" width="5" height="19" rx="2.5" fill="#e8e4ff"/>
       </svg>`;
     }
+    if (mark === 'inkling') {
+      return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="inkling-bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#1d3d4e"/><stop offset="0.55" stop-color="#16203d"/><stop offset="1" stop-color="#0b0e22"/>
+          </linearGradient>
+          <linearGradient id="inkling-g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#ffe9b0"/><stop offset="0.5" stop-color="#e8b74f"/><stop offset="1" stop-color="#8f6fd8"/>
+          </linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="24" fill="url(#inkling-bg)"/>
+        <path d="M50 13c10 13 16 21 16 32 0 13-7 21-16 21s-16-8-16-21c0-11 6-19 16-32Z" fill="url(#inkling-g)"/>
+        <path d="M50 31l3.6 11.4L65 46l-11.4 3.6L50 61l-3.6-11.4L35 46l11.4-3.6Z" fill="#0b0e22"/>
+        <circle cx="50" cy="46" r="2.4" fill="#ffe9b0"/>
+      </svg>`;
+    }
     return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2b251e"/><text x="50" y="68" text-anchor="middle" font-size="46" font-weight="700" fill="#c9a35a" font-family="serif">模</text></svg>`;
   }
 
