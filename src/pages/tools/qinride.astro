@@ -190,9 +190,14 @@ const jsonLd = [
   .qr-veil.on { opacity: 1; pointer-events: all; }
 
   /* —— 模型选择入口 —— */
+  /* 小屏上六张卡片远高于视口：选卡层自身可滚（overflow-y），并用首尾 auto-margin
+     占位代替 justify-content 居中——内容放得下时垂直居中，放不下时从顶部完整可滚
+     （flex 居中溢出会把两头都裁掉，是「手机上拖不动」的根因）。 */
   .qr-select {
-    position: absolute; z-index: 45; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    padding: 24px; text-align: center; overflow: hidden;
+    position: absolute; z-index: 45; inset: 0; display: flex; flex-direction: column; align-items: center;
+    padding: 24px; text-align: center;
+    overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: rgba(201, 163, 90, 0.3) transparent;
     background:
       radial-gradient(1200px 700px at 50% 16%, rgba(201, 163, 90, 0.1), transparent 62%),
       radial-gradient(900px 620px at 88% 92%, rgba(160, 52, 48, 0.12), transparent 65%),
@@ -200,6 +205,7 @@ const jsonLd = [
     transition: opacity 0.7s var(--ease), visibility 0.7s;
   }
   .qr-select.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+  .qr-select::before, .qr-select::after { content: ''; flex: none; margin: auto; }
   .qr-select-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   .qr-select-glyph {
     position: absolute; right: -4%; bottom: -17%; font-family: var(--font-serif); font-size: clamp(240px, 34vw, 470px);
@@ -214,7 +220,8 @@ const jsonLd = [
     -webkit-mask-image: radial-gradient(760px 540px at 50% 42%, #000 28%, transparent 76%);
     mask-image: radial-gradient(760px 540px at 50% 42%, #000 28%, transparent 76%);
   }
-  .qr-select > .qr-back { position: absolute; top: 22px; left: 22px; z-index: 2; }
+  /* fixed 而非 absolute：小屏选卡层可滚后，「返回大厅」钉在视口上不跟着滚走 */
+  .qr-select > .qr-back { position: fixed; top: 22px; left: 22px; z-index: 2; }
   .qr-select-head { position: relative; margin-bottom: 36px; }
   .qr-select-eyebrow { display: block; font: 0.62rem var(--font-mono); letter-spacing: 0.34em; color: var(--qr-gold); margin-bottom: 16px; }
   .qr-select-title {
@@ -228,9 +235,14 @@ const jsonLd = [
     border: 1px solid var(--qr-line); border-radius: 16px; background: #110c0b; text-align: left; color: var(--qr-ink);
     transition: transform 0.28s var(--ease), border-color 0.28s, box-shadow 0.28s;
   }
-  .qr-card:hover, .qr-card:focus-visible {
-    transform: translateY(-5px); border-color: rgba(201, 163, 90, 0.8);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), 0 0 34px rgba(201, 163, 90, 0.16);
+  /* 触屏：按下有回弹，不残留悬停态 */
+  .qr-card:active { transform: scale(0.985); }
+  /* 悬停态只在真有鼠标的设备生效，避免触屏点击后沾住 */
+  @media (hover: hover) {
+    .qr-card:hover, .qr-card:focus-visible {
+      transform: translateY(-5px); border-color: rgba(201, 163, 90, 0.8);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), 0 0 34px rgba(201, 163, 90, 0.16);
+    }
   }
   .qr-card-mark { position: absolute; right: -34px; bottom: -46px; width: 214px; height: 214px; transform: rotate(-8deg); }
   .qr-card-mark svg { width: 100%; height: 100%; display: block; }
@@ -240,7 +252,6 @@ const jsonLd = [
     background: linear-gradient(128deg, rgba(10, 7, 8, 0.95) 30%, rgba(10, 7, 8, 0.6) 62%, rgba(10, 7, 8, 0.88));
     transition: background 0.28s;
   }
-  .qr-card:hover .qr-card-shade { background: linear-gradient(128deg, rgba(10, 7, 8, 0.92) 30%, rgba(10, 7, 8, 0.48) 62%, rgba(10, 7, 8, 0.86)); }
   .qr-card-body { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: flex-start; padding: 18px 20px; }
   .qr-card-live { position: absolute; top: 18px; right: 18px; width: 7px; height: 7px; border-radius: 50%; background: #43d97b; box-shadow: 0 0 10px rgba(67, 217, 123, 0.8); }
   .qr-card-vendor { display: inline-flex; align-items: center; gap: 8px; font-size: 0.7rem; letter-spacing: 0.16em; color: var(--qr-muted); }
@@ -257,8 +268,15 @@ const jsonLd = [
     opacity: 0; transform: translateX(-6px); transition: opacity 0.25s var(--ease), transform 0.25s var(--ease);
   }
   .qr-card-go em { font-style: normal; transition: transform 0.25s var(--ease); }
-  .qr-card:hover .qr-card-go, .qr-card:focus-visible .qr-card-go { opacity: 1; transform: none; }
-  .qr-card:hover .qr-card-go em { transform: translateX(4px); }
+  /* 触屏没有 hover：「进入这一版」直接亮出；悬停加亮只给有鼠标的设备 */
+  @media (hover: none) {
+    .qr-card-go { opacity: 1; transform: none; }
+  }
+  @media (hover: hover) {
+    .qr-card:hover .qr-card-go, .qr-card:focus-visible .qr-card-go { opacity: 1; transform: none; }
+    .qr-card:hover .qr-card-go em { transform: translateX(4px); }
+    .qr-card:hover .qr-card-shade { background: linear-gradient(128deg, rgba(10, 7, 8, 0.92) 30%, rgba(10, 7, 8, 0.48) 62%, rgba(10, 7, 8, 0.86)); }
+  }
   .qr-select-foot { position: relative; margin-top: 32px; font: 0.6rem var(--font-mono); letter-spacing: 0.3em; color: var(--qr-faint); }
 
   .qr-model-chip {
@@ -289,9 +307,24 @@ const jsonLd = [
     .qr-actions { margin-left: auto; }
     .qr-btn { padding: 7px 10px; font-size: 0.72rem; }
     .qr-coin { padding: 10px 20px; font-size: 0.82rem; }
-    .qr-card { width: min(340px, 86vw); height: 176px; }
+    /* 选卡层：顶部让出返回键，底部让出安全区与「关于」浮层，六张卡片从上往下滚着选 */
+    .qr-select { padding: 76px 16px calc(74px + env(safe-area-inset-bottom)); }
+    .qr-select > .qr-back {
+      top: calc(12px + env(safe-area-inset-top)); left: 12px;
+      padding: 8px 14px 8px 11px; border: 1px solid var(--qr-line); border-radius: 999px;
+      background: rgba(10, 7, 8, 0.66); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
+    .qr-select-head { margin-bottom: 22px; }
+    .qr-select-eyebrow { letter-spacing: 0.2em; margin-bottom: 12px; }
+    .qr-select-title { letter-spacing: 0.2em; text-indent: 0.2em; font-size: 1.7rem; }
+    .qr-select-sub { font-size: 0.74rem; letter-spacing: 0.1em; }
+    .qr-cards { margin-top: 0; gap: 13px; }
+    /* 不能用 100%：.qr-cards 是 fit-content 的 flex 项，百分比会绕回自身把卡片挤瘪 */
+    .qr-card { width: min(340px, calc(100vw - 32px)); height: 160px; }
+    .qr-card-body { padding: 15px 17px; }
+    .qr-card-name { font-size: 1.08rem; }
+    .qr-select-foot { margin-top: 24px; }
     .qr-select-glyph { font-size: 240px; }
-    .qr-select-title { letter-spacing: 0.2em; text-indent: 0.2em; }
     .qr-hint { font-size: 0.62rem; letter-spacing: 0.12em; }
     .qr-bottom { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
   }
