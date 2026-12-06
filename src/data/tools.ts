@@ -485,7 +485,7 @@ export const TOOLS: Tool[] = [
   },
   {
     key: 'qinride', name: '始皇帝的摇摇车', desc: '模型能力测试展品：先选一张模型卡片，进入它生成的版本——秦始皇端坐掉漆的喜羊羊摇摇车，在秦宫大殿正中央前仰后合；three.js 全程序化建模的中式梦核。', icon: '辇', category: 'create', since: '2026-12', featured: true,
-    keywords: ['模型能力测试', '秦始皇', '摇摇车', '喜羊羊', '中式梦核', 'three.js', 'GLM', 'DeepSeek', '3D场景', '秦宫'],
+    keywords: ['模型能力测试', '秦始皇', '摇摇车', '喜羊羊', '中式梦核', 'three.js', 'GLM', 'DeepSeek', 'MiniMax', '3D场景', '秦宫'],
     seo: {
       title: '模型能力测试 - 始皇帝的摇摇车 · 玩具展馆',
       description: '多模型能力测试页：选一张模型卡片进入对应版本——秦始皇坐上喜羊羊儿童摇摇车，three.js 全程序化高精建模，秦宫大殿、十二旒冕服、劣质塑料与十八颗彩灯，投币即摇。',

@@ -513,6 +513,23 @@ const jsonLd = [
         <path d="M45 27c0-7 3-12 7-16M52 27c2-5 5-8 9-10" fill="none" stroke="#b9f0ff" stroke-width="2.6" stroke-linecap="round"/>
       </svg>`;
     }
+    if (mark === 'minimax') {
+      return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="mm-bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#3a2a92"/><stop offset="0.55" stop-color="#221a62"/><stop offset="1" stop-color="#0d0a28"/>
+          </linearGradient>
+          <linearGradient id="mm-g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#ff7ac8"/><stop offset="0.5" stop-color="#b06bff"/><stop offset="1" stop-color="#5ad0ff"/>
+          </linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="24" fill="url(#mm-bg)"/>
+        <path d="M17 71V29h9.5l13.5 21 13.5-21H63v42h-9.5V47.5L41 67h-4L26.5 47.5V71z" fill="url(#mm-g)"/>
+        <rect x="69" y="45" width="5" height="26" rx="2.5" fill="#e8e4ff"/>
+        <rect x="77.5" y="33" width="5" height="38" rx="2.5" fill="#e8e4ff"/>
+        <rect x="86" y="52" width="5" height="19" rx="2.5" fill="#e8e4ff"/>
+      </svg>`;
+    }
     return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2b251e"/><text x="50" y="68" text-anchor="middle" font-size="46" font-weight="700" fill="#c9a35a" font-family="serif">模</text></svg>`;
   }
 

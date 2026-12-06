@@ -196,4 +196,5 @@ export const MODEL_CARDS: ModelCard[] = [
   { id: 'gemini-4-neon', name: 'Gemini 4 Neon', vendor: 'Google · DeepMind', vendorMark: 'google', date: '2026-12-05', href: '/tools/qinride-gemini-4-neon/' },
   { id: 'qwen4-35b-a3b', name: 'Qwen4-35B-A3B', vendor: 'Alibaba · 阿里', vendorMark: 'qwen', date: '2026-12-05', href: '/tools/qinride-qwen4-35b-a3b/' },
   { id: 'deepseek-41-flash-1017', name: 'DeepSeek-4.1-Flash-1017', vendor: 'DeepSeek · 深度求索', vendorMark: 'deepseek', date: '2026-12-05', href: '/tools/qinride-deepseek-41-flash-1017/' },
+  { id: 'minimax-m4', name: 'MiniMax M4', vendor: 'MiniMax · 稀宇科技', vendorMark: 'minimax', date: '2026-12-06', href: '/tools/qinride-minimax-m4/' },
 ];

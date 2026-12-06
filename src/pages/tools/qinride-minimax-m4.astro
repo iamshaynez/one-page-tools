@@ -1,0 +1,309 @@
+---
+// 《始皇帝的摇摇车》MiniMax M4 版 — 模型能力测试展品的独立版本页
+// 整页就是一个 three.js 场景；本页只负责按钮与文案，场景在 features/qinride-minimax-m4/
+import Base from '../../layouts/Base.astro';
+import ImmersiveSeo from '../../components/ImmersiveSeo.astro';
+import { byKey } from '../../data/tools';
+import { webAppLd, breadcrumbLd } from '../../data/seo';
+
+const tool = byKey('qinride');
+if (!tool) throw new Error('qinride 未注册');
+
+const title = '始皇帝的摇摇车 · MiniMax M4 版 | 模型能力测试 - 玩具展馆';
+const description =
+  '模型能力测试展品的 MiniMax M4 版本：秦始皇穿着十二旒冕服，端坐掉漆的喜羊羊儿童摇摇车，在秦宫大殿正中前仰后合。three.js 全程序化建模，中式梦核。';
+const keywords = [...(tool.keywords ?? []), 'MiniMax M4', 'MiniMax'];
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const jsonLd: object[] = [
+  webAppLd(tool, canonical),
+  breadcrumbLd(tool, canonical, new URL('/', Astro.site).href),
+];
+---
+
+<Base title={title} description={description} keywords={keywords} jsonLd={jsonLd}>
+  <main class="qr-m4">
+    <canvas id="stage" aria-label="秦始皇坐喜羊羊摇摇车的三维场景"></canvas>
+    <div id="veil" class="veil" role="status">正在布置大殿……</div>
+
+    <header class="hud hud--top">
+      <a class="back" href="/tools/qinride/">← 选卡</a>
+      <div class="title">
+        <span class="kicker">模型能力测试 · 2026-12-06 上线</span>
+        <h1>始皇帝的摇摇车<em>MiniMax M4</em></h1>
+      </div>
+    </header>
+
+    <p id="status" class="status">投一枚币，它就载着始皇帝摇起来</p>
+
+    <nav class="hud hud--bottom" aria-label="场景控制">
+      <button id="btn-coin" class="coin" type="button">
+        <span class="coin__hole" aria-hidden="true"></span>
+        <span class="coin__text">投币</span>
+      </button>
+      <div class="tools">
+        <button id="btn-mute" type="button" aria-pressed="false">♪ 儿歌：开</button>
+        <button id="btn-quality" type="button">画：精修</button>
+        <span class="views" role="group" aria-label="视角">
+          <button id="view-hall" type="button" data-view="hall" aria-pressed="true">大殿</button>
+          <button id="view-close" type="button" data-view="close" aria-pressed="false">近观</button>
+          <button id="view-up" type="button" data-view="up" aria-pressed="false">仰望</button>
+        </span>
+      </div>
+    </nav>
+
+    <ImmersiveSeo toolKey="qinride" />
+  </main>
+
+  <script>
+    import { mountQinrideM4 } from '../../features/qinride-minimax-m4/scene';
+
+    const $ = <T extends HTMLElement>(id: string): T | null => document.getElementById(id) as T | null;
+    const canvas = $<HTMLCanvasElement>('stage');
+    const veil = $('veil');
+    const status = $('status');
+    const coin = $<HTMLButtonElement>('btn-coin');
+    const mute = $<HTMLButtonElement>('btn-mute');
+    const quality = $<HTMLButtonElement>('btn-quality');
+    const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-view]'));
+
+    if (canvas) {
+      const app = mountQinrideM4(canvas, {
+        onReady() {
+          veil?.classList.add('veil--gone');
+        },
+        onError(message) {
+          if (veil) {
+            veil.classList.remove('veil--gone');
+            veil.textContent = `无法启动三维场景：${message}`;
+          }
+        },
+        onState(running, left) {
+          if (!status || !coin) return;
+          if (running) {
+            status.textContent = `摇摇车运行中 · 还剩 ${left} 秒 · 再投一枚加把劲`;
+            coin.classList.add('coin--on');
+          } else {
+            status.textContent = '摇累了，停下来喘口气 · 再投一枚';
+            coin.classList.remove('coin--on');
+          }
+        },
+        onQuality(label) {
+          if (quality) quality.textContent = `画：${label}`;
+        },
+      });
+
+      coin?.addEventListener('click', () => app.insertCoin());
+
+      let muted = false;
+      mute?.addEventListener('click', () => {
+        muted = !muted;
+        app.setMuted(muted);
+        mute.setAttribute('aria-pressed', String(muted));
+        mute.textContent = muted ? '♪ 儿歌：关' : '♪ 儿歌：开';
+      });
+
+      quality?.addEventListener('click', () => app.cycleQuality());
+
+      for (const b of viewButtons) {
+        b.addEventListener('click', () => {
+          const v = b.dataset.view as 'hall' | 'close' | 'up';
+          app.setView(v);
+          for (const o of viewButtons) o.setAttribute('aria-pressed', String(o === b));
+        });
+      }
+
+      window.addEventListener('pagehide', () => app.dispose());
+    }
+  </script>
+</Base>
+
+<style>
+  .qr-m4 {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: #0b0808;
+    color: #f1ece4;
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  #stage {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    cursor: grab;
+  }
+  #stage:active { cursor: grabbing; }
+
+  .veil {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    text-align: center;
+    background: #0b0808;
+    color: rgba(241, 236, 228, 0.72);
+    font-family: var(--font-serif);
+    letter-spacing: 0.2em;
+    transition: opacity 0.9s ease;
+    pointer-events: none;
+  }
+  .veil--gone { opacity: 0; }
+
+  .hud {
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    pointer-events: none;
+  }
+  .hud > * { pointer-events: auto; }
+  .hud--top { top: 0; justify-content: space-between; align-items: flex-start; }
+  .hud--bottom {
+    bottom: 0;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px 18px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+
+  .back {
+    flex: none;
+    padding: 6px 13px;
+    font-size: 0.82rem;
+    letter-spacing: 0.08em;
+    color: rgba(241, 236, 228, 0.78);
+    background: rgba(20, 16, 15, 0.55);
+    border: 1px solid rgba(241, 236, 228, 0.22);
+    border-radius: 999px;
+    backdrop-filter: blur(8px);
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .back:hover { color: #fff; border-color: rgba(241, 236, 228, 0.55); }
+
+  .title { text-align: right; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.7); }
+  .kicker {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 0.22em;
+    color: rgba(241, 236, 228, 0.6);
+  }
+  .title h1 {
+    margin: 2px 0 0;
+    font-family: var(--font-serif);
+    font-size: clamp(1rem, 2.4vw, 1.35rem);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: #f6efe3;
+  }
+  .title h1 em {
+    margin-left: 0.6em;
+    font-style: normal;
+    font-size: 0.72em;
+    letter-spacing: 0.12em;
+    color: #e9b86a;
+  }
+
+  .status {
+    position: absolute;
+    z-index: 20;
+    left: 50%;
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 74px);
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 5px 14px;
+    max-width: min(92vw, 520px);
+    text-align: center;
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    color: rgba(241, 236, 228, 0.74);
+    background: rgba(20, 16, 15, 0.42);
+    border-radius: 999px;
+    backdrop-filter: blur(6px);
+    pointer-events: none;
+  }
+
+  .coin {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 26px 12px 20px;
+    border: 0;
+    border-radius: 999px;
+    background: linear-gradient(160deg, #f3c964, #c9902c 62%, #8f5f17);
+    color: #2a1706;
+    font-family: var(--font-serif);
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: 0.3em;
+    box-shadow: 0 2px 0 #6b430d, 0 10px 26px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    transition: transform 0.14s var(--ease), box-shadow 0.14s;
+  }
+  .coin:hover { transform: translateY(-2px); }
+  .coin:active { transform: translateY(2px) scale(0.98); box-shadow: 0 0 0 #6b430d, 0 4px 12px rgba(0, 0, 0, 0.5); }
+  .coin--on { animation: coin-breathe 1.6s ease-in-out infinite; }
+  .coin__hole {
+    width: 9px;
+    height: 24px;
+    border-radius: 3px;
+    background: #1c0f04;
+    box-shadow: inset 0 0 0 1.5px rgba(255, 236, 190, 0.5);
+  }
+  @keyframes coin-breathe {
+    50% { box-shadow: 0 2px 0 #6b430d, 0 0 34px rgba(243, 201, 100, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.55); }
+  }
+
+  .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+  .tools button {
+    padding: 7px 13px;
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    color: rgba(241, 236, 228, 0.82);
+    background: rgba(20, 16, 15, 0.58);
+    border: 1px solid rgba(241, 236, 228, 0.22);
+    border-radius: 999px;
+    backdrop-filter: blur(8px);
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+  }
+  .tools button:hover { color: #fff; border-color: rgba(241, 236, 228, 0.55); }
+  .tools button[aria-pressed='true'] {
+    color: #1a120c;
+    background: rgba(233, 184, 106, 0.92);
+    border-color: transparent;
+  }
+  .views { display: inline-flex; gap: 4px; }
+
+  @media (max-width: 560px) {
+    .hud { padding: 10px 12px; }
+    .hud--bottom { padding-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 50px); }
+    .kicker { display: none; }
+    .title h1 em { display: block; margin: 2px 0 0; }
+    /* 竖屏：状态条挪到标题下面，别压住投币键 */
+    .status {
+      top: 58px;
+      bottom: auto;
+      width: max-content;
+      font-size: 0.72rem;
+    }
+    .coin { padding: 11px 22px 11px 16px; font-size: 0.98rem; }
+  }
+  /* 触屏：按钮再大一点 */
+  @media (pointer: coarse) {
+    .tools button { padding: 10px 15px; font-size: 0.84rem; }
+    .back { padding: 9px 15px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .coin--on { animation: none; }
+  }
+</style>
