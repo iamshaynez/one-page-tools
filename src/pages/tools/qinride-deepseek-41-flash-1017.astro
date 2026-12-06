@@ -1,0 +1,1040 @@
+---
+// 「始皇帝的摇摇车」— DeepSeek-4.1-Flash-1017 独立展品。
+// 全幅 immersion，不走 ToolShell；所有三维资源都在客户端程序化生成。
+import Base from '../../layouts/Base.astro';
+
+const title = '始皇帝的摇摇车 · DeepSeek-4.1-Flash-1017 · 玩具展馆';
+const description = '秦宫深处，空着的皇位前停着一辆发黄的喜羊羊摇摇车。程序化建模与渲染的中式梦核实时展品。';
+const keywords = ['three.js', 'WebGL', '程序化建模', '中式梦核', '秦始皇', '摇摇车', '实时渲染'];
+const prompt = `「用threejs生成一个秦始皇坐喜羊羊儿童摇摇车，要有精致逼真的高精度建模
+秦始皇的服装要符合角色身份，尽可能的细节，考虑各种配饰和花纹，人物五官不要几何化
+喜羊羊儿童摇摇车要有劣质塑料质感，有一定做旧，摇摇车上有五颜六色的彩灯闪烁，配上儿童音乐
+整个儿童摇摇车的动态要用非线性动画，尽可能生动，秦始皇也跟着摇摇车的摇动前仰后合
+场景在一个中国宫殿里，原本是皇位的地方替换成喜羊羊摇摇车，宫殿的建模尽可能精致细节，符合秦朝的风格
+使用精致的渲染，可以加上路径追踪，高清材质，良好的环境光渲染和环境光闭塞
+整个风格有一种中式梦核的感觉」`;
+---
+
+<Base title={title} description={description} keywords={keywords}>
+  <script is:inline>
+    document.documentElement.dataset.theme = 'dark';
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute('content', '#050706');
+  </script>
+
+  <main class="qrds-stage" id="qrds-stage" aria-busy="true">
+    <canvas
+      id="qrds-canvas"
+      class="qrds-canvas"
+      aria-label="秦宫中的喜羊羊摇摇车。秦始皇坐在车上，车灯闪烁，宫殿幽暗。可用下方按钮投币、静音、归位或全屏。"
+    ></canvas>
+
+    <div class="qrds-screen-frame" aria-hidden="true"></div>
+    <div class="qrds-vignette" aria-hidden="true"></div>
+
+    <header class="qrds-header">
+      <div class="qrds-brand">
+        <a class="qrds-back" href="/tools/qinride/" aria-label="返回始皇帝的摇摇车展馆">
+          <span aria-hidden="true">←</span><span class="qrds-back-text">返回展馆</span>
+        </a>
+        <span class="qrds-seal" aria-hidden="true">秦</span>
+        <div class="qrds-title-wrap">
+          <h1>始皇帝的摇摇车</h1>
+          <p>THE FIRST EMPEROR'S KIDDIE RIDE · 咸阳宫偏殿</p>
+        </div>
+      </div>
+
+      <span class="qrds-model-badge">
+        <i aria-hidden="true"></i>
+        <span>DeepSeek-4.1-Flash-1017</span>
+      </span>
+
+      <nav class="qrds-utilities" aria-label="展品控制">
+        <button
+          class="qrds-icon-btn"
+          id="qrds-sound"
+          type="button"
+          aria-pressed="true"
+          aria-label="关闭声音"
+          title="声音开关"
+          disabled
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.4L12 18V6L7.4 9.5H4Zm10.2-.8a4.6 4.6 0 0 1 0 6.6m2.1-9a7.7 7.7 0 0 1 0 11.4" /></svg>
+          <span class="qrds-icon-label">声音</span>
+        </button>
+        <button
+          class="qrds-icon-btn"
+          id="qrds-reset"
+          type="button"
+          aria-label="视角归位"
+          title="视角归位"
+          disabled
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 8.2A8 8 0 1 1 4 14m.5-5.8V4.5m0 3.7h3.7" /><circle cx="12" cy="12" r="2.4" /></svg>
+          <span class="qrds-icon-label">归位</span>
+        </button>
+        <button
+          class="qrds-icon-btn"
+          id="qrds-fullscreen"
+          type="button"
+          aria-label="全屏观看"
+          title="全屏观看"
+          disabled
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4.5h-4v4m11-4h4v4m-15 7v4h4m11-4v4h-4" /></svg>
+          <span class="qrds-icon-label">全屏</span>
+        </button>
+      </nav>
+    </header>
+
+    <div class="qrds-marginalia" aria-hidden="true">
+      <span>秦 · 咸阳</span>
+      <i></i>
+      <span>NO. 01 / A CHILDHOOD RITE</span>
+    </div>
+
+    <footer class="qrds-footer">
+      <div class="qrds-caption">
+        <p class="qrds-kicker">公元前二一〇年 · 偏殿</p>
+        <p class="qrds-lede">皇位空着。铜钱落下以后，<br />整个王朝开始前后摇晃。</p>
+        <p class="qrds-hint" id="qrds-hint">轻触「投币」，把这座宫摇醒。</p>
+      </div>
+
+      <div class="qrds-coin-wrap">
+        <button class="qrds-coin-btn" id="qrds-coin" type="button" disabled>
+          <span class="qrds-coin-disc" aria-hidden="true"><i></i></span>
+          <span class="qrds-coin-copy">
+            <b>投币</b>
+            <small>INSERT COIN · 一元</small>
+          </span>
+        </button>
+        <p class="qrds-coin-count" id="qrds-coin-count" aria-live="polite">尚未投币</p>
+      </div>
+
+      <div class="qrds-info">
+        <p>实时程序化渲染 · 无外部素材</p>
+        <p>戴上耳机，能听见发条与走音的八音盒。</p>
+        <details class="qrds-about" id="qrds-about">
+          <summary>ℹ 关于这一版</summary>
+          <div class="qrds-about-body">
+            <p class="qrds-about-eyebrow">ABOUT THIS ITERATION</p>
+            <h2>DeepSeek-4.1-Flash-1017</h2>
+            <p class="qrds-about-meta">DeepSeek · 深度求索 · 2026-12-05</p>
+            <h3>原始生成提示词</h3>
+            <blockquote class="qrds-prompt">{prompt}</blockquote>
+            <h3>实现说明</h3>
+            <p>
+              场景从零程序化生成：人物头骨、冕冠十二旒、十二章纹衮服、玉组佩与绶带，均由参数化几何和
+              Canvas PBR 贴图现算；羊身塑料的合模线、发黄、划痕、掉漆与金属麻点也没有使用任何图片。
+            </p>
+            <p>
+              渲染管线使用 WebGL2、PCFSoft 阴影、程序化 PMREM 环境光、桌面端 GTAO、UnrealBloom 与自定义
+              胶片颗粒 / 暗角 / 色差末道。触屏设备自动降档。摇动由非对称凸轮与欠阻尼弹簧叠加，投币后的
+              转速会爬升、维持、衰减。
+            </p>
+            <p>
+              声音与音乐全部由 WebAudio 现场合成：原创五声音阶八音盒、马达、继电器与投币声，首次手势后解锁。
+              页面不是视频，每一帧都是此刻算出来的。
+            </p>
+            <p class="qrds-about-foot">同题盲测 · 所有模型各自独立实现</p>
+          </div>
+        </details>
+      </div>
+    </footer>
+
+    <div class="qrds-veil" id="qrds-veil" role="status" aria-live="polite">
+      <div class="qrds-veil-inner">
+        <span class="qrds-veil-seal" aria-hidden="true">秦</span>
+        <p class="qrds-veil-title">咸阳宫正在点灯</p>
+        <p class="qrds-veil-note">PROCEDURAL PALACE · 0 EXTERNAL ASSETS</p>
+        <span class="qrds-veil-line" aria-hidden="true"><i></i></span>
+      </div>
+    </div>
+
+    <div class="qrds-fatal" id="qrds-fatal" role="alert" hidden>
+      <div class="qrds-fatal-card">
+        <span class="qrds-fatal-mark" aria-hidden="true">!</span>
+        <h2>殿里的灯没有亮起来</h2>
+        <p id="qrds-fatal-message">这台设备无法建立 WebGL2 上下文。请开启硬件加速，或换一个支持 WebGL2 的浏览器。</p>
+        <div class="qrds-fatal-actions">
+          <button type="button" id="qrds-retry">再试一次</button>
+          <a href="/tools/qinride/">返回展馆</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="qrds-toast" id="qrds-toast" role="status" aria-live="polite"></div>
+
+    <noscript>
+      <div class="qrds-noscript">这座殿需要 JavaScript 与 WebGL2 才能点灯。</div>
+    </noscript>
+  </main>
+
+  <script>
+    import type { SceneHandle, SceneStats } from '../../features/qinride-deepseek-41-flash-1017/types';
+
+    type DebugApi = {
+      ready: boolean;
+      stats: () => SceneStats | null;
+      coin: () => void;
+      reset: () => void;
+    };
+    type DebugWindow = Window & { __qinride?: DebugApi };
+
+    const stage = document.getElementById('qrds-stage') as HTMLElement | null;
+    const canvas = document.getElementById('qrds-canvas') as HTMLCanvasElement | null;
+    const veil = document.getElementById('qrds-veil');
+    const fatal = document.getElementById('qrds-fatal');
+    const fatalMessage = document.getElementById('qrds-fatal-message');
+    const soundBtn = document.getElementById('qrds-sound') as HTMLButtonElement | null;
+    const coinBtn = document.getElementById('qrds-coin') as HTMLButtonElement | null;
+    const resetBtn = document.getElementById('qrds-reset') as HTMLButtonElement | null;
+    const fullBtn = document.getElementById('qrds-fullscreen') as HTMLButtonElement | null;
+    const coinCount = document.getElementById('qrds-coin-count');
+    const hint = document.getElementById('qrds-hint');
+    const toast = document.getElementById('qrds-toast');
+    const retryBtn = document.getElementById('qrds-retry') as HTMLButtonElement | null;
+    const isTest = new URLSearchParams(window.location.search).has('test');
+    const debugWindow = window as DebugWindow;
+
+    let handle: SceneHandle | null = null;
+    let coins = 0;
+    let muted = false;
+    let toastTimer = 0;
+    let readyAt = 0;
+    let failed = false;
+
+    if (isTest) {
+      debugWindow.__qinride = {
+        ready: false,
+        stats: () => handle?.stats() ?? null,
+        coin: () => { if (handle) doCoin(); },
+        reset: () => { handle?.resetView(); },
+      };
+    }
+
+    function showToast(message: string): void {
+      if (!toast) return;
+      toast.textContent = message;
+      toast.classList.add('is-visible');
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 2200);
+    }
+
+    function showFatal(message: string): void {
+      failed = true;
+      if (fatalMessage) fatalMessage.textContent = message;
+      if (fatal) fatal.hidden = false;
+      if (veil) veil.classList.add('is-gone');
+      if (stage) stage.setAttribute('aria-busy', 'false');
+      for (const button of [soundBtn, coinBtn, resetBtn, fullBtn]) {
+        if (button) button.disabled = true;
+      }
+      if (debugWindow.__qinride) debugWindow.__qinride.ready = false;
+    }
+
+    function finishLoading(): void {
+      const wait = Math.max(0, 880 - (performance.now() - readyAt));
+      window.setTimeout(() => {
+        veil?.classList.add('is-gone');
+        stage?.setAttribute('aria-busy', 'false');
+      }, wait);
+    }
+
+    function updateSoundUi(): void {
+      if (!soundBtn) return;
+      soundBtn.setAttribute('aria-pressed', String(!muted));
+      soundBtn.setAttribute('aria-label', muted ? '开启声音' : '关闭声音');
+      soundBtn.classList.toggle('is-off', muted);
+      const label = soundBtn.querySelector('.qrds-icon-label');
+      if (label) label.textContent = muted ? '静音' : '声音';
+    }
+
+    function doCoin(): void {
+      if (!handle || failed) return;
+      coins += 1;
+      handle.insertCoin();
+      if (coinCount) coinCount.textContent = `第 ${coins} 枚铜钱 · 运转中`;
+      if (hint) hint.textContent = coins === 1 ? '它开始晃了。再投一枚，也停不下来。' : '铜钱落底，发条又紧了一圈。';
+      showToast('铜钱已落 · 摇摇车正在启动');
+      coinBtn?.classList.remove('is-pulsing');
+      void coinBtn?.offsetWidth;
+      coinBtn?.classList.add('is-pulsing');
+    }
+
+    updateSoundUi();
+
+    if (!canvas || !stage) {
+      showFatal('页面缺少画布或舞台容器，展品无法初始化。');
+    } else {
+      const testCanvas = document.createElement('canvas');
+      const testGl = testCanvas.getContext('webgl2');
+      if (!testGl) {
+        showFatal('这个浏览器没有可用的 WebGL2。请开启硬件加速，或换用较新的 Chrome、Edge、Safari 或 Firefox。');
+      } else {
+        testGl.getExtension('WEBGL_lose_context')?.loseContext();
+        readyAt = performance.now();
+
+        canvas.addEventListener('qinride:contextlost', () => {
+          showFatal('显卡上下文丢失了。请刷新页面，让咸阳宫重新点灯。');
+        });
+
+        import('../../features/qinride-deepseek-41-flash-1017/scene')
+          .then(({ createQinRideScene }) => createQinRideScene(canvas))
+          .then((sceneHandle) => {
+            handle = sceneHandle;
+            if (soundBtn) soundBtn.disabled = false;
+            if (coinBtn) coinBtn.disabled = false;
+            if (resetBtn) resetBtn.disabled = false;
+            if (fullBtn) fullBtn.disabled = false;
+            if (debugWindow.__qinride) debugWindow.__qinride.ready = true;
+            finishLoading();
+
+            soundBtn?.addEventListener('click', () => {
+              muted = !muted;
+              handle?.setMuted(muted);
+              updateSoundUi();
+              showToast(muted ? '声音已收进袖子里' : '发条与八音盒重新响起');
+            });
+
+            coinBtn?.addEventListener('click', doCoin);
+
+            resetBtn?.addEventListener('click', () => {
+              handle?.resetView();
+              showToast('视角归位 · 从殿门重新看它一眼');
+            });
+
+            fullBtn?.addEventListener('click', () => {
+              if (!document.fullscreenElement) {
+                stage.requestFullscreen().catch(() => showToast('这个浏览器不允许全屏'));
+              } else {
+                document.exitFullscreen().catch(() => {});
+              }
+            });
+
+            document.addEventListener('fullscreenchange', () => {
+              const active = Boolean(document.fullscreenElement);
+              if (fullBtn) {
+                fullBtn.setAttribute('aria-label', active ? '退出全屏' : '全屏观看');
+                fullBtn.setAttribute('title', active ? '退出全屏' : '全屏观看');
+                fullBtn.classList.toggle('is-active', active);
+              }
+            });
+
+            const disposeScene = (): void => {
+              handle?.dispose();
+              handle = null;
+              if (debugWindow.__qinride) debugWindow.__qinride.ready = false;
+            };
+            document.addEventListener('astro:before-swap', disposeScene, { once: true });
+            window.addEventListener('pagehide', disposeScene, { once: true });
+          })
+          .catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : '未知初始化错误';
+            showFatal(`咸阳宫的点灯仪式失败：${message}`);
+          });
+      }
+    }
+
+    retryBtn?.addEventListener('click', () => window.location.reload());
+
+    window.addEventListener('error', (event) => {
+      if (failed) return;
+      if (!(event.error instanceof Error)) return;
+      if (event.error.message.includes('WebGL')) {
+        showFatal(`显卡上下文异常：${event.error.message}`);
+      }
+    });
+  </script>
+</Base>
+
+<style is:global>
+  html, body {
+    overflow: hidden !important;
+    background: #050706 !important;
+    overscroll-behavior: none;
+  }
+  body { color-scheme: dark; }
+
+  .qrds-stage {
+    --qrds-cream: #e9dfcb;
+    --qrds-dim: #a79d8a;
+    --qrds-gold: #c7a56a;
+    --qrds-red: #b7392f;
+    --qrds-green: #8bc29b;
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: #050706;
+    color: var(--qrds-cream);
+    font-family: var(--font-sans);
+    isolation: isolate;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .qrds-stage *, .qrds-stage *::before, .qrds-stage *::after { box-sizing: border-box; }
+  .qrds-stage [hidden] { display: none !important; }
+  .qrds-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    outline: none;
+    background: #050706;
+    touch-action: none;
+  }
+  .qrds-screen-frame {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgba(210, 187, 143, 0.15);
+    background:
+      linear-gradient(to bottom, rgba(4, 7, 6, 0.68), transparent 19%, transparent 72%, rgba(4, 6, 5, 0.86)),
+      linear-gradient(to right, rgba(4, 6, 5, 0.3), transparent 16%, transparent 84%, rgba(4, 6, 5, 0.35));
+  }
+  .qrds-vignette {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse at 50% 48%, transparent 48%, rgba(3, 5, 4, 0.38) 100%),
+      repeating-linear-gradient(to bottom, rgba(255,255,255,0.013) 0 1px, transparent 1px 3px);
+    mix-blend-mode: multiply;
+    opacity: 0.8;
+  }
+  .qrds-stage button, .qrds-stage a, .qrds-stage summary { -webkit-tap-highlight-color: transparent; }
+  .qrds-stage button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .qrds-stage button:disabled {
+    cursor: wait;
+    opacity: 0.38;
+  }
+  .qrds-stage button:focus-visible,
+  .qrds-stage a:focus-visible,
+  .qrds-stage summary:focus-visible {
+    outline: 2px solid var(--qrds-gold);
+    outline-offset: 3px;
+  }
+
+  .qrds-header {
+    position: absolute;
+    z-index: 8;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: clamp(14px, 2.2vw, 34px);
+    padding: clamp(16px, 2.5vw, 30px) clamp(16px, 3vw, 42px);
+    pointer-events: none;
+  }
+  .qrds-brand {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-width: 0;
+    pointer-events: auto;
+  }
+  .qrds-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 0;
+    color: rgba(233, 223, 203, 0.68);
+    font: 10px/1 var(--font-mono);
+    letter-spacing: 0.12em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 0.2s ease;
+  }
+  .qrds-back:hover { color: var(--qrds-gold); }
+  .qrds-back span[aria-hidden] { font-size: 15px; }
+  .qrds-seal {
+    display: grid;
+    place-items: center;
+    width: clamp(34px, 3.1vw, 43px);
+    aspect-ratio: 1;
+    border: 1px solid rgba(183, 57, 47, 0.78);
+    background: linear-gradient(145deg, rgba(114, 24, 22, 0.7), rgba(37, 9, 8, 0.5));
+    color: #f2dbc6;
+    font: 600 clamp(17px, 1.6vw, 23px)/1 var(--font-serif);
+    box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.46), 0 2px 18px rgba(0, 0, 0, 0.2);
+    position: relative;
+    flex: 0 0 auto;
+  }
+  .qrds-seal::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border: 1px solid rgba(224, 197, 154, 0.23);
+  }
+  .qrds-title-wrap { min-width: 0; }
+  .qrds-title-wrap h1 {
+    margin: 0;
+    color: var(--qrds-cream);
+    font: 600 clamp(18px, 2vw, 29px)/1.16 var(--font-serif);
+    letter-spacing: 0.19em;
+    text-shadow: 0 2px 22px rgba(0, 0, 0, 0.75);
+    white-space: nowrap;
+  }
+  .qrds-title-wrap p {
+    margin: 8px 0 0;
+    color: rgba(200, 188, 166, 0.6);
+    font: 8px/1.3 var(--font-mono);
+    letter-spacing: 0.18em;
+    white-space: nowrap;
+  }
+  .qrds-model-badge {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    margin-top: 8px;
+    padding: 7px 12px;
+    border: 1px solid rgba(199, 165, 106, 0.22);
+    background: rgba(8, 11, 9, 0.34);
+    color: rgba(228, 215, 192, 0.68);
+    font: 9px/1 var(--font-mono);
+    letter-spacing: 0.06em;
+    backdrop-filter: blur(12px);
+    white-space: nowrap;
+    pointer-events: auto;
+  }
+  .qrds-model-badge i {
+    display: block;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--qrds-green);
+    box-shadow: 0 0 9px rgba(139, 194, 155, 0.75);
+  }
+  .qrds-utilities {
+    display: flex;
+    gap: 6px;
+    pointer-events: auto;
+    flex: 0 0 auto;
+  }
+  .qrds-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 40px;
+    height: 38px;
+    padding: 0 9px;
+    border: 1px solid rgba(215, 197, 161, 0.2);
+    background: rgba(7, 10, 8, 0.48);
+    color: rgba(233, 223, 203, 0.8);
+    backdrop-filter: blur(12px);
+    transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+  }
+  .qrds-icon-btn:hover {
+    border-color: rgba(215, 183, 121, 0.65);
+    color: #f1dfbd;
+    background: rgba(24, 22, 16, 0.64);
+  }
+  .qrds-icon-btn.is-off { color: rgba(175, 163, 142, 0.5); }
+  .qrds-icon-btn.is-active { border-color: rgba(199, 165, 106, 0.7); }
+  .qrds-icon-btn svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.35;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: 0 0 auto;
+  }
+  .qrds-icon-label {
+    font: 9px/1 var(--font-sans);
+    letter-spacing: 0.18em;
+  }
+
+  .qrds-marginalia {
+    position: absolute;
+    z-index: 5;
+    top: 50%;
+    left: clamp(10px, 1.5vw, 24px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    color: rgba(197, 181, 151, 0.35);
+    font: 7px/1.4 var(--font-mono);
+    letter-spacing: 0.2em;
+    writing-mode: vertical-rl;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  .qrds-marginalia i {
+    display: block;
+    width: 1px;
+    height: 46px;
+    background: linear-gradient(to bottom, transparent, rgba(199, 165, 106, 0.4), transparent);
+  }
+
+  .qrds-footer {
+    position: absolute;
+    z-index: 9;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) auto minmax(220px, 1fr);
+    align-items: end;
+    gap: clamp(14px, 3vw, 54px);
+    padding: 16px clamp(16px, 3vw, 42px) clamp(20px, 3vw, 34px);
+    pointer-events: none;
+  }
+  .qrds-caption {
+    max-width: 330px;
+    pointer-events: auto;
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85);
+  }
+  .qrds-kicker {
+    margin: 0 0 9px;
+    color: var(--qrds-gold);
+    font: 9px/1 var(--font-mono);
+    letter-spacing: 0.18em;
+    opacity: 0.84;
+  }
+  .qrds-lede {
+    margin: 0;
+    color: rgba(235, 225, 207, 0.9);
+    font: 400 clamp(13px, 1.15vw, 16px)/1.85 var(--font-serif);
+    letter-spacing: 0.07em;
+  }
+  .qrds-hint {
+    margin: 11px 0 0;
+    color: rgba(201, 188, 164, 0.54);
+    font: 9px/1.4 var(--font-mono);
+    letter-spacing: 0.05em;
+  }
+  .qrds-coin-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: auto;
+  }
+  .qrds-coin-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 21px 9px 10px;
+    border: 1px solid rgba(199, 165, 106, 0.44);
+    border-radius: 999px;
+    background:
+      linear-gradient(120deg, rgba(35, 19, 15, 0.86), rgba(9, 11, 9, 0.82));
+    color: #f0e1c6;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 240, 207, 0.03);
+    backdrop-filter: blur(14px);
+    transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+  }
+  .qrds-coin-btn:hover {
+    transform: translateY(-2px);
+    border-color: rgba(225, 190, 124, 0.85);
+    background: linear-gradient(120deg, rgba(62, 30, 23, 0.9), rgba(14, 16, 12, 0.86));
+  }
+  .qrds-coin-btn:active { transform: translateY(0); }
+  .qrds-coin-disc {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid rgba(239, 203, 132, 0.72);
+    background:
+      radial-gradient(circle at 35% 28%, rgba(255, 230, 172, 0.55), transparent 24%),
+      radial-gradient(circle at 50% 50%, #9c793b 0 34%, #5d4221 35% 68%, #2d1d10 69%);
+    box-shadow: inset 0 0 7px rgba(0, 0, 0, 0.52), 0 0 20px rgba(192, 144, 72, 0.15);
+    flex: 0 0 auto;
+  }
+  .qrds-coin-disc::before, .qrds-coin-disc::after {
+    content: "";
+    position: absolute;
+    background: rgba(29, 18, 9, 0.9);
+  }
+  .qrds-coin-disc::before { width: 8px; height: 8px; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+  .qrds-coin-disc::after { inset: 5px; border: 1px solid rgba(245, 218, 154, 0.27); border-radius: 50%; background: none; }
+  .qrds-coin-disc i {
+    width: 2px;
+    height: 2px;
+    border-radius: 50%;
+    background: rgba(255, 231, 168, 0.8);
+    box-shadow: 0 0 10px rgba(255, 211, 126, 0.8);
+  }
+  .qrds-coin-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .qrds-coin-copy b {
+    font: 600 14px/1 var(--font-serif);
+    letter-spacing: 0.26em;
+    text-indent: 0.26em;
+  }
+  .qrds-coin-copy small {
+    color: rgba(197, 178, 145, 0.56);
+    font: 6px/1 var(--font-mono);
+    letter-spacing: 0.12em;
+    white-space: nowrap;
+  }
+  .qrds-coin-count {
+    margin: 0;
+    color: rgba(203, 188, 160, 0.46);
+    font: 8px/1 var(--font-mono);
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+  .qrds-coin-btn.is-pulsing { animation: qrds-coin-flash 0.7s ease; }
+  @keyframes qrds-coin-flash {
+    0% { box-shadow: 0 0 0 0 rgba(222, 175, 104, 0.5); }
+    100% { box-shadow: 0 0 0 18px rgba(222, 175, 104, 0); }
+  }
+
+  .qrds-info {
+    justify-self: end;
+    text-align: right;
+    max-width: 310px;
+    pointer-events: auto;
+  }
+  .qrds-info > p {
+    margin: 0 0 6px;
+    color: rgba(196, 183, 159, 0.4);
+    font: 8px/1.5 var(--font-mono);
+    letter-spacing: 0.04em;
+  }
+  .qrds-info > p:nth-child(2) { margin-bottom: 12px; }
+  .qrds-about { display: inline-block; text-align: left; }
+  .qrds-about > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    list-style: none;
+    padding: 7px 11px;
+    border: 1px solid rgba(199, 165, 106, 0.22);
+    color: rgba(220, 205, 178, 0.68);
+    background: rgba(8, 10, 8, 0.4);
+    font: 9px/1 var(--font-sans);
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    backdrop-filter: blur(10px);
+    transition: border-color 0.2s ease, color 0.2s ease;
+  }
+  .qrds-about > summary::-webkit-details-marker { display: none; }
+  .qrds-about > summary::before {
+    content: "＋";
+    color: var(--qrds-gold);
+    font: 12px/1 var(--font-mono);
+  }
+  .qrds-about[open] > summary::before { content: "－"; }
+  .qrds-about > summary:hover { border-color: rgba(211, 176, 112, 0.55); color: #f0e0c2; }
+  .qrds-about-body {
+    margin-top: 7px;
+    width: min(480px, calc(100vw - 32px));
+    max-height: min(62vh, 560px);
+    overflow: auto;
+    padding: 22px 23px 20px;
+    border: 1px solid rgba(199, 165, 106, 0.25);
+    background: rgba(8, 11, 9, 0.94);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(22px);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(199, 165, 106, 0.35) transparent;
+  }
+  .qrds-about-body::-webkit-scrollbar { width: 5px; }
+  .qrds-about-body::-webkit-scrollbar-thumb { background: rgba(199, 165, 106, 0.3); }
+  .qrds-about-eyebrow {
+    margin: 0 0 6px;
+    color: var(--qrds-red);
+    font: 7px/1 var(--font-mono);
+    letter-spacing: 0.18em;
+  }
+  .qrds-about-body h2 {
+    margin: 0;
+    color: var(--qrds-cream);
+    font: 600 20px/1.3 var(--font-serif);
+    letter-spacing: 0.06em;
+  }
+  .qrds-about-meta {
+    margin: 6px 0 17px;
+    color: rgba(194, 180, 155, 0.54);
+    font: 8px/1.4 var(--font-mono);
+    letter-spacing: 0.05em;
+  }
+  .qrds-about-body h3 {
+    margin: 18px 0 8px;
+    color: var(--qrds-gold);
+    font: 10px/1.3 var(--font-mono);
+    letter-spacing: 0.12em;
+    font-weight: 500;
+  }
+  .qrds-prompt {
+    margin: 0;
+    padding: 13px 14px;
+    border-left: 2px solid rgba(183, 57, 47, 0.66);
+    background: rgba(34, 15, 12, 0.32);
+    color: rgba(225, 213, 193, 0.78);
+    font: 11px/1.9 var(--font-serif);
+    white-space: pre-line;
+  }
+  .qrds-about-body p:not(.qrds-about-eyebrow):not(.qrds-about-meta):not(.qrds-about-foot) {
+    margin: 0 0 10px;
+    color: rgba(205, 194, 175, 0.68);
+    font-size: 11px;
+    line-height: 1.95;
+  }
+  .qrds-about-foot {
+    margin: 17px 0 0;
+    padding-top: 11px;
+    border-top: 1px solid rgba(199, 165, 106, 0.14);
+    color: rgba(170, 158, 138, 0.42);
+    font: 8px/1.4 var(--font-mono);
+    letter-spacing: 0.04em;
+  }
+
+  .qrds-veil {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(ellipse at 50% 44%, rgba(23, 32, 24, 0.72), transparent 46%),
+      #030504;
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.9s ease, visibility 0.9s ease;
+  }
+  .qrds-veil.is-gone { opacity: 0; visibility: hidden; pointer-events: none; }
+  .qrds-veil-inner { display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .qrds-veil-seal {
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 58px;
+    border: 1px solid rgba(183, 57, 47, 0.85);
+    color: #f0dbc5;
+    font: 600 30px/1 var(--font-serif);
+    background: radial-gradient(circle at 45% 35%, rgba(116, 25, 23, 0.8), rgba(13, 9, 8, 0.9));
+    box-shadow: 0 0 55px rgba(132, 34, 27, 0.2), inset 0 0 16px rgba(0, 0, 0, 0.5);
+    animation: qrds-seal-breathe 3.5s ease-in-out infinite;
+  }
+  @keyframes qrds-seal-breathe {
+    0%, 100% { box-shadow: 0 0 34px rgba(132, 34, 27, 0.15), inset 0 0 16px rgba(0, 0, 0, 0.5); }
+    50% { box-shadow: 0 0 70px rgba(154, 49, 36, 0.25), inset 0 0 16px rgba(0, 0, 0, 0.5); }
+  }
+  .qrds-veil-title {
+    margin: 23px 0 0;
+    color: rgba(235, 223, 202, 0.85);
+    font: 400 16px/1.5 var(--font-serif);
+    letter-spacing: 0.24em;
+    text-indent: 0.24em;
+  }
+  .qrds-veil-note {
+    margin: 9px 0 0;
+    color: rgba(181, 167, 143, 0.38);
+    font: 7px/1.4 var(--font-mono);
+    letter-spacing: 0.13em;
+  }
+  .qrds-veil-line {
+    display: block;
+    width: 118px;
+    height: 1px;
+    margin-top: 28px;
+    background: rgba(199, 165, 106, 0.17);
+    overflow: hidden;
+  }
+  .qrds-veil-line i {
+    display: block;
+    width: 32%;
+    height: 100%;
+    background: linear-gradient(to right, transparent, rgba(222, 186, 119, 0.8), transparent);
+    animation: qrds-scan 1.6s ease-in-out infinite;
+  }
+  @keyframes qrds-scan {
+    from { transform: translateX(-120%); }
+    to { transform: translateX(320%); }
+  }
+
+  .qrds-fatal {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 22px;
+    background: rgba(3, 5, 4, 0.94);
+    backdrop-filter: blur(10px);
+  }
+  .qrds-fatal-card {
+    width: min(470px, 100%);
+    padding: 31px 28px 26px;
+    border: 1px solid rgba(183, 57, 47, 0.35);
+    background: linear-gradient(160deg, rgba(26, 12, 10, 0.76), rgba(7, 9, 7, 0.9));
+    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+    text-align: left;
+  }
+  .qrds-fatal-mark {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid rgba(190, 75, 58, 0.6);
+    color: #d36955;
+    font: 13px/1 var(--font-mono);
+    margin-bottom: 18px;
+  }
+  .qrds-fatal h2 {
+    margin: 0 0 10px;
+    color: #e9d9c0;
+    font: 600 21px/1.4 var(--font-serif);
+    letter-spacing: 0.08em;
+  }
+  .qrds-fatal p {
+    margin: 0;
+    color: rgba(209, 194, 169, 0.64);
+    font-size: 12px;
+    line-height: 1.9;
+  }
+  .qrds-fatal-actions { display: flex; gap: 10px; margin-top: 23px; flex-wrap: wrap; }
+  .qrds-fatal-actions button,
+  .qrds-fatal-actions a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 9px 16px;
+    border: 1px solid rgba(199, 165, 106, 0.32);
+    background: rgba(213, 185, 128, 0.06);
+    color: #e7d6b9;
+    text-decoration: none;
+    font: 10px/1 var(--font-sans);
+    letter-spacing: 0.08em;
+  }
+  .qrds-fatal-actions button:hover,
+  .qrds-fatal-actions a:hover { border-color: rgba(221, 188, 128, 0.75); color: #fff1d7; }
+
+  .qrds-toast {
+    position: absolute;
+    z-index: 20;
+    left: 50%;
+    bottom: 128px;
+    transform: translate(-50%, 8px);
+    max-width: calc(100vw - 32px);
+    padding: 9px 15px;
+    border: 1px solid rgba(199, 165, 106, 0.22);
+    background: rgba(7, 10, 8, 0.72);
+    color: rgba(228, 214, 191, 0.8);
+    font: 10px/1.4 var(--font-sans);
+    letter-spacing: 0.05em;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    backdrop-filter: blur(10px);
+    transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease;
+    white-space: nowrap;
+  }
+  .qrds-toast.is-visible { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+
+  .qrds-noscript {
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: #050706;
+    color: #e9dfcb;
+    text-align: center;
+    font: 15px/1.8 var(--font-serif);
+  }
+
+  @media (max-width: 980px) {
+    .qrds-header { gap: 12px; }
+    .qrds-model-badge { margin-left: 0; }
+    .qrds-footer { grid-template-columns: 1fr auto; }
+    .qrds-info { display: contents; }
+    .qrds-info > p { display: none; }
+    .qrds-about { position: fixed; right: 18px; bottom: 18px; z-index: 24; display: block; }
+    .qrds-about-body { position: absolute; right: 0; bottom: 36px; }
+    .qrds-caption { max-width: 280px; }
+  }
+  @media (max-width: 720px) {
+    .qrds-header {
+      flex-wrap: wrap;
+      align-items: flex-start;
+      padding: 14px 15px;
+      gap: 9px 10px;
+    }
+    .qrds-brand { flex: 1 1 auto; gap: 9px; }
+    .qrds-back { position: static; padding: 2px; color: rgba(233,223,203,0.55); flex: 0 0 auto; }
+    .qrds-back-text { display: none; }
+    .qrds-seal { width: 32px; }
+    .qrds-title-wrap h1 { font-size: 17px; letter-spacing: 0.13em; }
+    .qrds-title-wrap p { display: none; }
+    .qrds-model-badge {
+      order: 3;
+      margin: 0;
+      padding: 6px 9px;
+      font-size: 7px;
+      flex: 0 0 auto;
+    }
+    .qrds-utilities { margin-left: auto; }
+    .qrds-icon-btn { min-width: 37px; height: 35px; padding: 0 8px; }
+    .qrds-icon-label { display: none; }
+    .qrds-marginalia { display: none; }
+    .qrds-footer {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 15px;
+      padding: 14px 15px max(17px, env(safe-area-inset-bottom));
+    }
+    .qrds-caption {
+      display: none;
+    }
+    .qrds-kicker { margin-bottom: 6px; font-size: 8px; }
+    .qrds-lede { font-size: 12px; line-height: 1.65; }
+    .qrds-lede br { display: none; }
+    .qrds-hint { display: none; }
+    .qrds-footer { gap: 10px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+    .qrds-coin-wrap { order: 1; }
+    .qrds-coin-btn { padding: 7px 18px 7px 8px; }
+    .qrds-coin-disc { width: 34px; height: 34px; }
+    .qrds-coin-copy b { font-size: 13px; }
+    .qrds-coin-count { font-size: 7px; }
+    .qrds-about { right: 12px; bottom: 12px; }
+    .qrds-about > summary { padding: 7px 9px; font-size: 8px; }
+    .qrds-about-body {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      width: auto;
+      max-height: 66vh;
+      margin: 0;
+    }
+    .qrds-toast { bottom: 174px; font-size: 9px; }
+  }
+  @media (max-width: 380px) {
+    .qrds-header { padding: 11px 11px; }
+    .qrds-title-wrap h1 { font-size: 15px; }
+    .qrds-seal { width: 28px; font-size: 15px; }
+    .qrds-back { top: 66px; left: 12px; }
+    .qrds-model-badge { font-size: 6px; padding: 5px 7px; }
+    .qrds-icon-btn { min-width: 34px; height: 33px; padding: 0 6px; }
+    .qrds-footer { padding-left: 12px; padding-right: 12px; }
+    .qrds-lede { font-size: 11px; }
+    .qrds-coin-copy small { display: none; }
+    .qrds-about { right: 8px; bottom: 8px; }
+    .qrds-toast { bottom: 146px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .qrds-veil-seal, .qrds-veil-line i, .qrds-coin-btn.is-pulsing { animation: none !important; }
+    .qrds-canvas { touch-action: auto; }
+  }
+</style>
